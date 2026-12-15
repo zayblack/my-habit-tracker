@@ -1,0 +1,25 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0a0f1a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#111827;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="glow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#00d4ff;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#00f0ff;stop-opacity:1" />
+    </linearGradient>
+    <filter id="glowEffect">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="64" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="200" fill="none" stroke="url(#glow)" stroke-width="8" opacity="0.3"/>
+  <polygon points="256,96 292,168 368,168 310,216 324,288 256,252 188,288 202,216 144,168 220,168" fill="url(#glow)" opacity="0.9" filter="url(#glowEffect)"/>
+  <polygon points="256,96 292,168 368,168 310,216 324,288 256,252 188,288 202,216 144,168 220,168" fill="none" stroke="#00f0ff" stroke-width="4" opacity="0.6"/>
+  <circle cx="256" cy="256" r="32" fill="#0a0f1a" stroke="#00d4ff" stroke-width="4"/>
+  <text x="256" y="420" font-family="Cinzel, serif" font-size="42" font-weight="700" fill="#ffd700" text-anchor="middle" letter-spacing="8">HUNTER</text>
+</svg>

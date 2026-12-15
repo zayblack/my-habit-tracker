@@ -1,0 +1,36 @@
+{
+  "name": "Solo Leveling Habit Tracker",
+  "short_name": "SL Habits",
+  "description": "A Solo Leveling themed habit tracker - Level up your life like a hunter",
+  "theme_color": "#0a0f1a",
+  "background_color": "#0a0f1a",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "start_url": "/",
+  "icons": [
+    {
+      "src": "/pwa-192x192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512x512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["productivity", "lifestyle", "health"],
+  "shortcuts": [
+    {
+      "name": "New Quest",
+      "short_name": "New Quest",
+      "description": "Create a new daily quest",
+      "url": "/quests",
+      "icons": [{ "src": "/pwa-192x192.svg", "sizes": "192x192" }]
+    }
+  ],
+  "prefer_related_applications": false
+}

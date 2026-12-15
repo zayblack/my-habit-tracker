@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { onMounted, computed } from 'vue';
+import { RouterView, useRouter } from 'vue-router';
+import { useHunterStore } from './stores/hunter';
+import { useHabitsStore } from './stores/habits';
+import { useShadowsStore } from './stores/shadows';
+import { usePersistence } from './stores/persistence';
+import NotificationContainer from './components/ui/NotificationContainer.vue';
+import './assets/main.css';
+
+const router = useRouter();
+const hunterStore = useHunterStore();
+const habitsStore = useHabitsStore();
+const shadowsStore = useShadowsStore();
+const persistence = usePersistence();
+
+const currentRoute = computed(() => router.currentRoute.value.name);
+
+const navItems = [
+  { name: 'Dashboard', route: 'dashboard', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
+  { name: 'Quests', route: 'quests', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
+  { name: 'Shadows', route: 'shadows', icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
+  { name: 'Settings', route: 'settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-1.065 2.573c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z' },
+];
+
+onMounted(async () => {
+  // Load all data
+  await Promise.all([
+    hunterStore.load(),
+    habitsStore.load(),
+    shadowsStore.load(),
+  ]);
+  
+  const data = await persistence.loadAll();
+  if (data.hunter) hunterStore.load(data.hunter);
+  if (data.habits.length) habitsStore.load(data.habits, data.completions);
+  if (data.shadows.length) shadowsStore.load(data.shadows);
+  
+  // Register service worker for PWA
+  if ('serviceWorker' in navigator) {
+    try {
+      await navigator.serviceWorker.register('/sw.js');
+    } catch (err) {
+      console.log('SW registration failed:', err);
+    }
+  }
+});
+</script>
+
+<template>
+  <div class="min-h-screen bg-hunter-bg">
+    <!-- Navigation -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40" aria-label="Main navigation">
+      <div class="flex items-center justify-around px-2 py-2">
+        <router-link
+          v-for="item in navItems"
+          :key="item.name"
+          :to="{ name: item.route }"
+          class="flex flex-col items-center gap-1 px-4 py-2 rounded-xl transition-all duration-200
+            text-hunter-textMuted
+            hover:text-hunter-primary
+            hover:bg-hunter-primary/10
+            data-[active]:text-hunter-gold
+            data-[active]:bg-hunter-gold/10"
+          :data-active="currentRoute === item.route"
+        >
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
+          </svg>
+          <span class="text-xs font-mono uppercase tracking-wider">{{ item.name }}</span>
+        </router-link>
+      </div>
+    </nav>
+    
+    <!-- Main Content -->
+    <main class="pb-20">
+      <RouterView />
+    </main>
+    
+    <!-- Notifications -->
+    <NotificationContainer />
+  </div>
+</template>
