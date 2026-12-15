@@ -37,6 +37,28 @@ export function isThisWeek(date: Date): boolean {
   return check >= weekStart && check <= weekEnd;
 }
 
+export function startOfMonth(date: Date = new Date()): Date {
+  const d = new Date(date);
+  d.setDate(1);
+  return startOfDay(d);
+}
+
+export function endOfMonth(date: Date = new Date()): Date {
+  const d = new Date(date);
+  d.setMonth(d.getMonth() + 1, 0);
+  return endOfDay(d);
+}
+
+export function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+export function isSameMonth(date1: Date, date2: Date): boolean {
+  return date1.getMonth() === date2.getMonth() && date1.getFullYear() === date2.getFullYear();
+}
+
 export function daysBetween(date1: Date, date2: Date): number {
   const d1 = startOfDay(date1);
   const d2 = startOfDay(date2);

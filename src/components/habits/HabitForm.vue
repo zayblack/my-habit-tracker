@@ -4,6 +4,8 @@ import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
 import type { Habit, QuestDifficulty, QuestFrequency, StatType } from '../../types';
 import { DIFFICULTY_XP } from '../../types';
+import { QUEST_TEMPLATES } from '../../data/questTemplates';
+import type { QuestTemplate } from '../../data/questTemplates';
 
 interface Props {
   modelValue?: Habit | null;
@@ -28,6 +30,8 @@ const form = ref({
 });
 
 const errors = ref<Record<string, string>>({});
+const selectedCategory = ref('All');
+const showTemplates = ref(false);
 
 const difficulties: { value: QuestDifficulty; label: string; xp: number }[] = [
   { value: 'Easy', label: 'Easy (10 XP)', xp: 10 },
@@ -44,6 +48,11 @@ const stats: { value: StatType; label: string; icon: string }[] = [
   { value: 'SENSE', label: 'Sense', icon: '👁️' },
 ];
 
+const filteredTemplates = computed(() => {
+  if (selectedCategory.value === 'All') return QUEST_TEMPLATES;
+  return QUEST_TEMPLATES.filter(t => t.category === selectedCategory.value);
+});
+
 watch(() => props.modelValue, (newHabit) => {
   if (newHabit) {
     form.value = {
@@ -59,7 +68,10 @@ watch(() => props.modelValue, (newHabit) => {
 }, { immediate: true });
 
 watch(() => props.isOpen, (open) => {
-  if (!open) resetForm();
+  if (!open) {
+    resetForm();
+    showTemplates.value = false;
+  }
 });
 
 function resetForm() {
@@ -87,6 +99,17 @@ function validate(): boolean {
   return Object.keys(errors.value).length === 0;
 }
 
+function applyTemplate(template: QuestTemplate) {
+  form.value = {
+    name: template.name,
+    description: template.description,
+    difficulty: template.difficulty,
+    frequency: template.frequency,
+    stat: template.stat,
+  };
+  showTemplates.value = false;
+}
+
 function handleSubmit() {
   if (!validate()) return;
   
@@ -104,7 +127,7 @@ function handleClose() {
     <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4" @click="handleClose">
       <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" />
       
-      <div class="relative w-full max-w-md bg-hunter-card border border-hunter-border rounded-2xl shadow-2xl overflow-hidden animate-modal-in" @click.stop>
+      <div class="relative w-full max-w-2xl bg-hunter-card border border-hunter-border rounded-2xl shadow-2xl overflow-hidden animate-modal-in" @click.stop>
         <div class="flex items-center justify-between px-6 py-4 border-b border-hunter-border">
           <h3 class="text-lg font-cinzel text-hunter-gold">{{ isEditing ? 'Edit Quest' : 'New Quest' }}</h3>
           <Button variant="ghost" size="sm" @click="handleClose" class="text-hunter-textMuted hover:text-hunter-text">
@@ -114,7 +137,63 @@ function handleClose() {
           </Button>
         </div>
         
-        <form @submit.prevent="handleSubmit" class="p-6 space-y-5">
+        <form @submit.prevent="handleSubmit" class="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+          <!-- Template Selector -->
+          <div v-if="!isEditing" class="space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">Quest Templates</label>
+              <Button variant="ghost" size="sm" @click="showTemplates = !showTemplates" class="text-hunter-primary">
+                {{ showTemplates ? 'Hide' : 'Browse' }} Templates
+              </Button>
+            </div>
+            
+            <div v-if="showTemplates" class="space-y-3 animate-in">
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="cat in ['All', 'Physical', 'Mental', 'Mindfulness', 'Health', 'Discipline']"
+                  :key="cat"
+                  type="button"
+                  @click="selectedCategory = cat"
+                  class="px-3 py-1 text-xs font-mono rounded-full border transition-all"
+                  :class="selectedCategory === cat 
+                    ? 'border-hunter-primary bg-hunter-primary/10 text-hunter-primary' 
+                    : 'border-hunter-border text-hunter-textMuted hover:border-hunter-primary/50'"
+                >
+                  {{ cat }}
+                </button>
+              </div>
+              
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
+                <button
+                  v-for="template in filteredTemplates"
+                  :key="template.id"
+                  type="button"
+                  @click="applyTemplate(template)"
+                  class="p-3 rounded-xl border-2 transition-all text-left hover:border-hunter-primary/50 hover:bg-hunter-primary/5"
+                  :class="[
+                    'border-hunter-border',
+                    'hover:shadow-glow-blue'
+                  ]"
+                >
+                  <div class="flex items-start gap-2">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0" :style="{ background: `linear-gradient(135deg, ${['#ef4444','#22c55e','#3b82f6','#f59e0b','#a855f7'][['STR','AGI','INT','VIT','SENSE'].indexOf(template.stat)]}30, transparent)`, color: ['#ef4444','#22c55e','#3b82f6','#f59e0b','#a855f7'][['STR','AGI','INT','VIT','SENSE'].indexOf(template.stat)] }">
+                      {{ ['💪','⚡','🧠','❤️','👁️'][['STR','AGI','INT','VIT','SENSE'].indexOf(template.stat)] }}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <p class="font-cinzel text-hunter-text text-sm truncate">{{ template.name }}</p>
+                      <p class="text-xs text-hunter-textMuted truncate">{{ template.description }}</p>
+                      <div class="flex items-center gap-2 mt-1">
+                        <span class="px-1.5 py-0.5 text-[10px] font-mono rounded" :style="{ background: `linear-gradient(135deg, ${['#ef4444','#22c55e','#3b82f6','#f59e0b','#a855f7'][['STR','AGI','INT','VIT','SENSE'].indexOf(template.stat)]}30, transparent)`, color: ['#ef4444','#22c55e','#3b82f6','#f59e0b','#a855f7'][['STR','AGI','INT','VIT','SENSE'].indexOf(template.stat)] }">{{ template.stat }}</span>
+                        <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-hunter-border/50 text-hunter-textMuted">{{ template.difficulty }}</span>
+                        <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-hunter-border/50 text-hunter-textMuted">{{ template.frequency }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+          
           <Input
             v-model="form.name"
             label="Quest Name"
@@ -212,5 +291,12 @@ function handleClose() {
 @keyframes modalIn {
   from { transform: scale(0.95) translateY(20px); opacity: 0; }
   to { transform: scale(1) translateY(0); opacity: 1; }
+}
+.animate-in {
+  animation: animateIn 0.3s ease-out forwards;
+}
+@keyframes animateIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 </style>

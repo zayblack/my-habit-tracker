@@ -120,3 +120,73 @@ export const STAT_ICONS: Record<StatType, string> = {
   VIT: '❤️',
   SENSE: '👁️',
 };
+
+// Gate Types
+export type GateType = 'daily' | 'weekly' | 'special' | 'boss';
+export type GateDifficulty = 'Normal' | 'Hard' | 'Nightmare';
+export type GateObjectiveType = 'complete_quests' | 'earn_xp' | 'maintain_streak' | 'specific_quest' | 'complete_difficulty' | 'earn_stat_xp';
+export type GateRewardType = 'xp' | 'stat_points' | 'gate_key' | 'shadow_fragment' | 'cosmetic' | 'streak_freeze' | 'xp_potion';
+
+export interface GateObjective {
+  id: string;
+  type: GateObjectiveType;
+  target: number;
+  current: number;
+  description: string;
+  questId?: string;
+  difficulty?: QuestDifficulty;
+  stat?: StatType;
+}
+
+export interface GateReward {
+  type: GateRewardType;
+  amount: number;
+  description: string;
+  itemId?: string;
+}
+
+export interface GateRequirement {
+  minLevel?: number;
+  minRank?: HunterRank;
+  requiredStats?: Partial<Record<StatType, number>>;
+  requiredQuests?: string[];
+  keyItems?: string[];
+}
+
+export interface Gate {
+  id: string;
+  name: string;
+  description: string;
+  type: GateType;
+  difficulty: GateDifficulty;
+  objectives: GateObjective[];
+  rewards: GateReward[];
+  requirements: GateRequirement;
+  timeLimit: number;
+  cooldown: number;
+  spawnedAt: number;
+  expiresAt: number;
+  completedAt: number | null;
+  claimedAt: number | null;
+  isActive: boolean;
+  icon: string;
+  color: string;
+  backgroundPattern?: string;
+}
+
+export interface GateProgress {
+  gateId: string;
+  objectives: GateObjective[];
+  startedAt: number;
+  lastUpdated: number;
+}
+
+export interface GateKey {
+  id: string;
+  name: string;
+  description: string;
+  gateType: GateType;
+  rarity: 'Common' | 'Uncommon' | 'Rare' | 'Epic' | 'Legendary';
+  obtainedAt: number;
+  usedAt: number | null;
+}

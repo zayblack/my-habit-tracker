@@ -19,6 +19,21 @@ const router = createRouter({
       component: () => import('../views/Shadows.vue'),
     },
     {
+      path: '/profile',
+      name: 'profile',
+      component: () => import('../views/Profile.vue'),
+    },
+    {
+      path: '/skills',
+      name: 'skills',
+      component: () => import('../views/Skills.vue'),
+    },
+    {
+      path: '/gates',
+      name: 'gates',
+      component: () => import('../views/Gates.vue'),
+    },
+    {
       path: '/settings',
       name: 'settings',
       component: () => import('../views/Settings.vue'),

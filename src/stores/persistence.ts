@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
-import type { HunterState, Habit, HabitCompletion, Shadow } from '../types';
+import type { HunterState, Habit, HabitCompletion, Shadow, Gate, GateProgress, GateKey } from '../types';
 
 interface HabitTrackerDB extends DBSchema {
   hunter: {
@@ -20,6 +20,18 @@ interface HabitTrackerDB extends DBSchema {
     key: string;
     value: Shadow;
   };
+  gates: {
+    key: string;
+    value: Gate;
+  };
+  gateProgress: {
+    key: string;
+    value: GateProgress;
+  };
+  gateKeys: {
+    key: string;
+    value: GateKey;
+  };
 }
 
 function getStore(tx: any, name: string): any {
@@ -33,12 +45,19 @@ let dbInstance: IDBPDatabase<HabitTrackerDB> | null = null;
 async function getDB(): Promise<IDBPDatabase<HabitTrackerDB>> {
   if (dbInstance) return dbInstance;
   
-  dbInstance = await openDB<HabitTrackerDB>('solo-leveling-habits', 1, {
-    upgrade(db) {
-      db.createObjectStore('hunter');
-      db.createObjectStore('habits', { keyPath: 'id' });
-      db.createObjectStore('completions', { keyPath: 'id' });
-      db.createObjectStore('shadows', { keyPath: 'id' });
+  dbInstance = await openDB<HabitTrackerDB>('solo-leveling-habits', 2, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        db.createObjectStore('hunter');
+        db.createObjectStore('habits', { keyPath: 'id' });
+        db.createObjectStore('completions', { keyPath: 'id' });
+        db.createObjectStore('shadows', { keyPath: 'id' });
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore('gates', { keyPath: 'id' });
+        db.createObjectStore('gateProgress', { keyPath: 'gateId' });
+        db.createObjectStore('gateKeys', { keyPath: 'id' });
+      }
     },
   });
   
@@ -54,16 +73,22 @@ export function usePersistence() {
     habits: Habit[];
     completions: HabitCompletion[];
     shadows: Shadow[];
+    gates: Gate[];
+    gateProgress: GateProgress[];
+    gateKeys: GateKey[];
   }> {
     isLoaded.value = false;
     
     const db = await getDB();
     
-    const [hunter, habits, completions, shadows] = await Promise.all([
+    const [hunter, habits, completions, shadows, gates, gateProgress, gateKeys] = await Promise.all([
       db.get('hunter', 'main'),
       db.getAll('habits'),
       db.getAll('completions'),
       db.getAll('shadows'),
+      db.getAll('gates'),
+      db.getAll('gateProgress'),
+      db.getAll('gateKeys'),
     ]);
     
     isLoaded.value = true;
@@ -73,6 +98,9 @@ export function usePersistence() {
       habits: habits || [],
       completions: completions || [],
       shadows: shadows || [],
+      gates: gates || [],
+      gateProgress: gateProgress || [],
+      gateKeys: gateKeys || [],
     };
   }
 
@@ -81,11 +109,14 @@ export function usePersistence() {
     habits?: Habit[];
     completions?: HabitCompletion[];
     shadows?: Shadow[];
+    gates?: Gate[];
+    gateProgress?: GateProgress[];
+    gateKeys?: GateKey[];
   }) {
     isSaving.value = true;
     
     const db = await getDB();
-    const tx = db.transaction(['hunter', 'habits', 'completions', 'shadows'], 'readwrite');
+    const tx = db.transaction(['hunter', 'habits', 'completions', 'shadows', 'gates', 'gateProgress', 'gateKeys'], 'readwrite');
     
     const promises: Promise<unknown>[] = [];
     if (data.hunter) {
@@ -108,6 +139,24 @@ export function usePersistence() {
       const store = getStore(tx, 'shadows');
       for (const shadow of data.shadows) {
         promises.push(store.put(shadow));
+      }
+    }
+    if (data.gates) {
+      const store = getStore(tx, 'gates');
+      for (const gate of data.gates) {
+        promises.push(store.put(gate));
+      }
+    }
+    if (data.gateProgress) {
+      const store = getStore(tx, 'gateProgress');
+      for (const progress of data.gateProgress) {
+        promises.push(store.put(progress));
+      }
+    }
+    if (data.gateKeys) {
+      const store = getStore(tx, 'gateKeys');
+      for (const key of data.gateKeys) {
+        promises.push(store.put(key));
       }
     }
     
