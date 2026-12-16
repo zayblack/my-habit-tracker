@@ -5,3 +5,5 @@ export { useNotificationsStore } from './notifications';
 export { usePersistence } from './persistence';
 export { useSkillsStore } from './skills';
 export { useGatesStore } from './gates';
+export { useAnimationStore } from './animations';
+export { useSFX } from '../composables/useSFX';

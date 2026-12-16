@@ -5,8 +5,12 @@ import { useHunterStore } from './stores/hunter';
 import { useHabitsStore } from './stores/habits';
 import { useShadowsStore } from './stores/shadows';
 import { useGatesStore } from './stores/gates';
+import { useAnimationStore } from './stores/animations';
 import { usePersistence } from './stores/persistence';
+import { useSFX } from './stores';
 import NotificationContainer from './components/ui/NotificationContainer.vue';
+import ToastContainer from './components/animations/ToastContainer.vue';
+import LevelUpModal from './components/animations/LevelUpModal.vue';
 import './assets/main.css';
 
 const router = useRouter();
@@ -14,7 +18,9 @@ const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
 const gatesStore = useGatesStore();
+const animationStore = useAnimationStore();
 const persistence = usePersistence();
+const sfx = useSFX();
 
 const currentRoute = computed(() => router.currentRoute.value.name);
 
@@ -30,6 +36,9 @@ const navItems = [
 ];
 
 onMounted(async () => {
+  // Initialize SFX on first user interaction
+  sfx.initAudio();
+  
   // Load all data
   await Promise.all([
     hunterStore.load(),
@@ -93,5 +102,9 @@ onMounted(async () => {
     
     <!-- Notifications -->
     <NotificationContainer />
+    
+    <!-- Animations -->
+    <ToastContainer />
+    <LevelUpModal v-model="animationStore.levelUpAnim" />
   </div>
 </template>

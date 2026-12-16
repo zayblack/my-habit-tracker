@@ -67,6 +67,7 @@ export const useHunterStore = defineStore('hunter', () => {
       rankUp: state.value.rank !== oldRank,
       oldRank,
       newRank: state.value.rank,
+      statPoints: levelsGained > 0 ? getStatGainForLevel(level) - getStatGainForLevel(oldLevel) : 0,
     };
   }
 

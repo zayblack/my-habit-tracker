@@ -4,6 +4,8 @@ import { useHabitsStore } from '../../stores/habits';
 import { useHunterStore } from '../../stores/hunter';
 import { useNotificationsStore } from '../../stores/notifications';
 import { useShadowsStore } from '../../stores/shadows';
+import { useAnimationStore } from '../../stores/animations';
+import { useSFX } from '../../stores';
 import Button from '../ui/Button.vue';
 import Card from '../ui/Card.vue';
 import DifficultyBadge from '../ui/DifficultyBadge.vue';
@@ -25,6 +27,8 @@ const habitsStore = useHabitsStore();
 const hunterStore = useHunterStore();
 const notificationsStore = useNotificationsStore();
 const shadowsStore = useShadowsStore();
+const animationStore = useAnimationStore();
+const sfx = useSFX();
 
 const statColor = computed(() => STAT_COLORS[props.habit.stat as StatType]);
 const statIcon = computed(() => STAT_ICONS[props.habit.stat as StatType]);
@@ -44,6 +48,9 @@ function handleComplete() {
   if (result) {
     const { xpGained } = result;
     
+    // Play quest complete SFX
+    sfx.play.questComplete();
+    
     // Add XP to hunter
     const levelResult = hunterStore.addXp(xpGained, props.habit.stat);
     
@@ -52,9 +59,13 @@ function handleComplete() {
     
     if (levelResult.leveledUp) {
       notificationsStore.levelUp(hunterStore.state.level);
+      sfx.play.levelUp();
+      animationStore.triggerLevelUp(hunterStore.state.level, levelResult.statPoints, hunterStore.state.rank);
     }
     if (levelResult.rankUp) {
       notificationsStore.rankUp(hunterStore.state.rank);
+      sfx.play.rankUp();
+      animationStore.triggerLevelUp(hunterStore.state.level, levelResult.statPoints, hunterStore.state.rank);
     }
     
     // Check for shadow extraction
@@ -63,6 +74,7 @@ function handleComplete() {
       const shadow = shadowsStore.extractShadow(habit);
       if (shadow) {
         notificationsStore.shadowExtracted(shadow.habitName, shadow.rank);
+        sfx.play.shadowExtract();
       }
     }
   }
