@@ -74,25 +74,29 @@ onMounted(async () => {
   <div class="min-h-screen bg-hunter-bg">
     <!-- Navigation -->
     <nav class="fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40 fixed-bottom-safe" aria-label="Main navigation">
-      <div class="flex items-center justify-around px-2 py-3">
-        <router-link
-          v-for="item in navItems"
-          :key="item.name"
-          :to="{ name: item.route }"
-          class="flex flex-col items-center gap-1.5 px-4 py-3 rounded-xl transition-all duration-200 min-h-[56px] min-w-[56px] flex-1 items-center justify-center
-            text-hunter-textMuted
-            hover:text-hunter-primary
-            hover:bg-hunter-primary/10
-            data-[active]:text-hunter-gold
-            data-[active]:bg-hunter-gold/10
-            touch-manipulation"
-          :data-active="currentRoute === item.route"
-        >
-          <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
-          </svg>
-          <span class="text-xs font-mono uppercase tracking-wider">{{ item.name }}</span>
-        </router-link>
+      <div class="px-2 py-2">
+        <div class="flex gap-1 overflow-x-auto scroll-snap-x snap-mandatory pb-2 scrollbar-hide" style="scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;">
+          <router-link
+            v-for="item in navItems"
+            :key="item.name"
+            :to="{ name: item.route }"
+            class="flex flex-col items-center gap-1.5 px-4 py-3 rounded-xl transition-all duration-200 min-h-[56px] min-w-[56px] shrink-0 snap-center
+              text-hunter-textMuted
+              hover:text-hunter-primary
+              hover:bg-hunter-primary/10
+              data-[active]:text-hunter-gold
+              data-[active]:bg-hunter-gold/10
+              touch-manipulation
+              focus:outline-none focus:ring-2 focus:ring-hunter-primary/50 focus:ring-offset-2 focus:ring-offset-hunter-bg"
+            :data-active="currentRoute === item.route"
+            @click="() => {}"
+          >
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
+            </svg>
+            <span class="text-xs font-mono uppercase tracking-wider">{{ item.name }}</span>
+          </router-link>
+        </div>
       </div>
     </nav>
     

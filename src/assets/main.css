@@ -176,6 +176,52 @@
   ring-offset-color: var(--color-hunter-bg);
 }
 
+/* Hide scrollbar but keep scroll functionality - cross-browser */
+.scrollbar-hide {
+  -ms-overflow-style: none;  /* IE/Edge */
+  scrollbar-width: none;     /* Firefox */
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;             /* Chrome/Safari/Opera/Edge */
+}
+
+/* Cross-browser backdrop-filter support */
+.backdrop-blur-xl {
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* Ensure buttons/links are clickable across browsers */
+button, a, [role="button"], input[type="button"], input[type="submit"], input[type="reset"], select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent text selection on UI elements */
+nav, button, .button, [class*="Button"] {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+/* Fix for Opera GX / Chromium-based browsers - ensure pointer events work */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Ensure fixed positioning works in all browsers */
+.fixed {
+  position: fixed;
+}
+
+/* Improve font rendering across browsers */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
