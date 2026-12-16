@@ -28,11 +28,12 @@ const emit = defineEmits<{
 const isFocused = ref(false);
 
 const inputClasses = computed(() => `
-  w-full bg-hunter-bg border rounded-lg px-4 py-3
+  w-full bg-hunter-bg border rounded-lg px-4 py-4
   text-hunter-text placeholder-hunter-textMuted
-  font-mono text-sm transition-all duration-200
+  font-mono text-base transition-all duration-200
   focus:outline-none focus:ring-2 focus:ring-hunter-primary/50
   disabled:opacity-50 disabled:cursor-not-allowed
+  min-h-[48px]
   ${props.error ? 'border-hunter-red focus:ring-hunter-red/50' : 'border-hunter-border'}
   ${isFocused.value ? 'border-hunter-primary shadow-glow-blue' : ''}
 `);
@@ -65,7 +66,7 @@ const inputClasses = computed(() => `
       :value="modelValue"
       :disabled="disabled"
       :required="required"
-      :class="inputClasses + ' min-h-[100px] resize-y'"
+      :class="inputClasses + ' min-h-[120px] resize-y'"
       @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
       @focus="isFocused = true; emit('focus', $event)"
       @blur="isFocused = false; emit('blur', $event)"

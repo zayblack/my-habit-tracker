@@ -60,9 +60,9 @@ onUnmounted(() => {
       
       <button 
         @click="$emit('close')"
-        class="flex-shrink-0 text-hunter-textMuted hover:text-hunter-text transition-colors p-1"
+        class="flex-shrink-0 text-hunter-textMuted hover:text-hunter-text transition-colors p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg"
       >
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
         </svg>
       </button>

@@ -255,28 +255,28 @@ function handleClose() {
           
           <div>
             <label class="block text-xs font-mono text-hunter-textMuted mb-2 uppercase tracking-wider">Primary Stat</label>
-            <div class="grid grid-cols-5 gap-2">
+            <div class="grid grid-cols-5 gap-3">
               <button
                 v-for="stat in stats"
                 :key="stat.value"
                 type="button"
                 @click="form.stat = stat.value"
-                class="p-3 rounded-xl border-2 transition-all duration-200 flex flex-col items-center gap-1.5"
+                class="p-4 rounded-xl border-2 transition-all duration-200 flex flex-col items-center gap-2 min-h-[60px] min-w-[60px]"
                 :class="[
                   form.stat === stat.value 
                     ? 'border-hunter-primary bg-hunter-primary/10 shadow-glow-blue' 
                     : 'border-hunter-border hover:border-hunter-primary/50'
                 ]"
               >
-                <span class="text-2xl">{{ stat.icon }}</span>
-                <span class="text-xs font-mono uppercase tracking-wider">{{ stat.value }}</span>
+                <span class="text-3xl">{{ stat.icon }}</span>
+                <span class="text-sm font-mono uppercase tracking-wider">{{ stat.value }}</span>
               </button>
             </div>
           </div>
           
           <div class="flex gap-3 pt-4 border-t border-hunter-border">
-            <Button variant="secondary" @click="handleClose" class="flex-1">Cancel</Button>
-            <Button variant="gold" type="submit" class="flex-1">{{ isEditing ? 'Update' : 'Create' }}</Button>
+            <Button variant="secondary" @click="handleClose" class="flex-1 py-3 text-base min-h-[52px]">Cancel</Button>
+            <Button variant="gold" type="submit" class="flex-1 py-3 text-base min-h-[52px]">{{ isEditing ? 'Update' : 'Create' }}</Button>
           </div>
         </form>
       </div>

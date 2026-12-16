@@ -41,9 +41,9 @@ const variantClasses = computed(() => {
 
 const sizeClasses = computed(() => {
   switch (props.size) {
-    case 'sm': return 'px-3 py-1.5 text-xs gap-1.5';
-    case 'md': return 'px-4 py-2 text-sm gap-2';
-    case 'lg': return 'px-6 py-3 text-base gap-2.5';
+    case 'sm': return 'px-4 py-2.5 text-xs gap-2 min-h-[44px] min-w-[44px]';
+    case 'md': return 'px-5 py-3 text-sm gap-2.5 min-h-[48px]';
+    case 'lg': return 'px-8 py-4 text-base gap-3 min-h-[52px]';
   }
 });
 </script>
