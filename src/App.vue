@@ -73,7 +73,7 @@ onMounted(async () => {
 <template>
   <div class="min-h-screen bg-hunter-bg">
     <!-- Navigation -->
-    <nav class="fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40" aria-label="Main navigation">
+    <nav class="fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40 fixed-bottom-safe" aria-label="Main navigation">
       <div class="flex items-center justify-around px-2 py-3">
         <router-link
           v-for="item in navItems"
@@ -97,7 +97,7 @@ onMounted(async () => {
     </nav>
     
     <!-- Main Content -->
-    <main class="pb-20">
+    <main class="pb-safe">
       <RouterView />
     </main>
     

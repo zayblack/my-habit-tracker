@@ -5,7 +5,7 @@ const { toasts } = useAnimations();
 </script>
 
 <template>
-  <div class="fixed bottom-4 right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none max-w-sm w-full">
+  <div class="fixed bottom-20 right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none max-w-sm w-full">
     <div v-for="toast in toasts" :key="toast.id" class="pointer-events-auto flex items-center gap-3 p-4 min-w-[280px] max-w-sm rounded-xl border-2 backdrop-blur-sm shadow-lg animate-slide-up"
       :class="[
         toast.type === 'success' ? 'border-hunter-primary bg-hunter-primary/10 shadow-glow-green' :

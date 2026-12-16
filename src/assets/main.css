@@ -27,6 +27,7 @@
 @layer base {
   * {
     border-color: var(--color-hunter-border);
+    touch-action: manipulation;
   }
   
   html {
@@ -38,6 +39,7 @@
     color: var(--color-hunter-text);
     font-family: var(--font-mono);
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
   
   h1, h2, h3, h4, h5, h6 {
@@ -146,10 +148,22 @@
   nav {
     position: fixed;
     bottom: 0;
+    bottom: env(safe-area-inset-bottom);
   }
   
   main {
-    padding-bottom: 5rem;
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* General safe area support for all mobile browsers */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  .pb-safe {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+  
+  .fixed-bottom-safe {
+    bottom: env(safe-area-inset-bottom);
   }
 }
 

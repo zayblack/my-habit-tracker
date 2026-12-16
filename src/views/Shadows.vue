@@ -59,7 +59,7 @@ function extractAll() {
       <div class="absolute inset-0 bg-gradient-to-b from-hunter-bg via-hunter-bg/50 to-transparent" />
     </div>
     
-    <div class="relative max-w-4xl mx-auto px-4 py-6 pb-24 space-y-6">
+    <div class="relative max-w-4xl mx-auto px-4 py-6 pb-safe space-y-6">
       <!-- Header -->
       <header class="flex items-center justify-between gap-4 flex-wrap">
         <div>

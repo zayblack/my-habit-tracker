@@ -13,7 +13,7 @@ function remove(id: string) {
 </script>
 
 <template>
-  <div class="fixed bottom-4 right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none max-w-sm w-full">
+  <div class="fixed bottom-20 right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none max-w-sm w-full">
     <Toast
       v-for="notification in notifications"
       :key="notification.id"
