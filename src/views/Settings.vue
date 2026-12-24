@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue';
 import { useHunterStore } from '../stores/hunter';
 import { useHabitsStore } from '../stores/habits';
 import { useShadowsStore } from '../stores/shadows';
+import { useGatesStore } from '../stores/gates';
+import { useSkillsStore } from '../stores/skills';
 import { usePersistence } from '../stores/persistence';
 import { useNotificationsStore } from '../stores/notifications';
 import Button from '../components/ui/Button.vue';
@@ -12,6 +14,8 @@ import RankBadge from '../components/ui/RankBadge.vue';
 const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
+const gatesStore = useGatesStore();
+const skillsStore = useSkillsStore();
 const persistence = usePersistence();
 const notificationsStore = useNotificationsStore();
 
@@ -29,11 +33,16 @@ onMounted(() => {
 });
 
 async function handleExport() {
+  const gatesData = gatesStore.getPersistedState();
   const data = {
     hunter: hunterStore.getPersistedState(),
     habits: habitsStore.habits,
     completions: habitsStore.completions,
     shadows: shadowsStore.shadows,
+    gates: gatesData.gates,
+    gateProgress: gatesData.progress,
+    gateKeys: gatesData.keys,
+    skills: skillsStore.getPersistedState(),
     exportedAt: Date.now(),
     version: '1.0.0',
   };
@@ -53,12 +62,25 @@ function handleImport(event: Event) {
       if (data.hunter) await hunterStore.load(data.hunter);
       if (data.habits) await habitsStore.load(data.habits, data.completions || []);
       if (data.shadows) await shadowsStore.load(data.shadows);
+      if (data.gates) {
+        gatesStore.load({
+          gates: data.gates,
+          progress: data.gateProgress || [],
+          keys: data.gateKeys || [],
+        });
+      }
+      if (data.skills) skillsStore.load(data.skills);
       
+      const gatesData = gatesStore.getPersistedState();
       await persistence.saveAll({
         hunter: hunterStore.getPersistedState(),
         habits: habitsStore.habits,
         completions: habitsStore.completions,
         shadows: shadowsStore.shadows,
+        gates: gatesData.gates,
+        gateProgress: gatesData.progress,
+        gateKeys: gatesData.keys,
+        skills: skillsStore.getPersistedState(),
       });
       
       notificationsStore.show('skill_unlock', 'Data imported successfully!');
@@ -88,6 +110,8 @@ async function handleReset() {
   habitsStore.habits = [];
   habitsStore.completions = [];
   shadowsStore.shadows = [];
+  gatesStore.load({ gates: [], progress: [], keys: [] });
+  skillsStore.resetSkills();
   showResetConfirm.value = false;
   notificationsStore.show('skill_unlock', 'All data has been reset. Welcome back, Hunter.');
 }

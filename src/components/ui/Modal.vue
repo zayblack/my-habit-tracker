@@ -47,7 +47,7 @@ function close() {
 
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown);
-  document.body.style.overflow = 'hidden';
+  if (props.modelValue) document.body.style.overflow = 'hidden';
 });
 
 onUnmounted(() => {

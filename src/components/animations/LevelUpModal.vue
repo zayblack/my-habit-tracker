@@ -35,8 +35,8 @@ function closeModal() {
 
 <template>
   <Transition name="levelup-overlay">
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div v-if="props.modelValue.show">
+    <div v-if="props.modelValue.show" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div>
         <!-- Background overlay -->
         <div class="absolute inset-0 bg-black/80 backdrop-blur-sm" @click="closeModal" />
         

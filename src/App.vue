@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, computed } from 'vue';
+import { onMounted, computed, watch } from 'vue';
 import { RouterView, useRouter } from 'vue-router';
 import { useHunterStore } from './stores/hunter';
 import { useHabitsStore } from './stores/habits';
 import { useShadowsStore } from './stores/shadows';
 import { useGatesStore } from './stores/gates';
+import { useSkillsStore } from './stores/skills';
 import { useAnimationStore } from './stores/animations';
 import { usePersistence } from './stores/persistence';
 import { useSFX } from './stores';
@@ -18,11 +19,49 @@ const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
 const gatesStore = useGatesStore();
+const skillsStore = useSkillsStore();
 const animationStore = useAnimationStore();
 const persistence = usePersistence();
 const sfx = useSFX();
 
 const currentRoute = computed(() => router.currentRoute.value.name);
+
+// Debounced autosave so every state change (XP, completions, gates, skills...) persists
+let persistenceReady = false;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSave() {
+  if (!persistenceReady) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    persistence.saveAll({
+      hunter: hunterStore.getPersistedState(),
+      habits: habitsStore.habits,
+      completions: habitsStore.completions,
+      shadows: shadowsStore.shadows,
+      gates: gatesStore.getPersistedState().gates,
+      gateProgress: gatesStore.getPersistedState().progress,
+      gateKeys: gatesStore.getPersistedState().keys,
+      skills: skillsStore.getPersistedState(),
+    }).catch((err) => console.error('Autosave failed:', err));
+  }, 150);
+}
+
+watch(
+  () => [
+    hunterStore.state,
+    habitsStore.habits,
+    habitsStore.completions,
+    shadowsStore.shadows,
+    gatesStore.gates,
+    gatesStore.gateProgress,
+    gatesStore.gateKeys,
+    skillsStore.unlockedSkills,
+    skillsStore.allocatedPoints,
+  ],
+  scheduleSave,
+  { deep: true }
+);
 
 const navItems = [
   { name: 'Dashboard', route: 'dashboard', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
@@ -56,13 +95,19 @@ onMounted(async () => {
     progress: data.gateProgress || [],
     keys: data.gateKeys || [],
   });
+  if (data.skills) skillsStore.load(data.skills);
   
   gatesStore.initializeGates();
+
+  // Start autosaving after initial data is loaded, and persist any gates spawned above
+  persistenceReady = true;
+  scheduleSave();
   
-  // Register service worker for PWA
+  // Register service worker for PWA (base-aware for GitHub Pages)
   if ('serviceWorker' in navigator) {
     try {
-      await navigator.serviceWorker.register('/sw.js');
+      const swUrl = `${import.meta.env.BASE_URL}sw.js`;
+      await navigator.serviceWorker.register(swUrl, { scope: import.meta.env.BASE_URL });
     } catch (err) {
       console.log('SW registration failed:', err);
     }

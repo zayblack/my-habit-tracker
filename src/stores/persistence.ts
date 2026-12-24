@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { HunterState, Habit, HabitCompletion, Shadow, Gate, GateProgress, GateKey } from '../types';
+import type { SkillTreeState } from '../types/skills';
 
 interface HabitTrackerDB extends DBSchema {
   hunter: {
@@ -32,12 +33,21 @@ interface HabitTrackerDB extends DBSchema {
     key: string;
     value: GateKey;
   };
+  skills: {
+    key: string;
+    value: SkillTreeState;
+  };
 }
 
 function getStore(tx: any, name: string): any {
-  const store = tx.store(name);
+  const store = tx.objectStore(name);
   if (!store) throw new Error(`Object store ${name} not found`);
   return store;
+}
+
+// IndexedDB cannot store Vue reactive proxies; strip reactivity via JSON clone
+function toPlain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
 }
 
 let dbInstance: IDBPDatabase<HabitTrackerDB> | null = null;
@@ -45,7 +55,7 @@ let dbInstance: IDBPDatabase<HabitTrackerDB> | null = null;
 async function getDB(): Promise<IDBPDatabase<HabitTrackerDB>> {
   if (dbInstance) return dbInstance;
   
-  dbInstance = await openDB<HabitTrackerDB>('solo-leveling-habits', 2, {
+  dbInstance = await openDB<HabitTrackerDB>('solo-leveling-habits', 3, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         db.createObjectStore('hunter');
@@ -57,6 +67,9 @@ async function getDB(): Promise<IDBPDatabase<HabitTrackerDB>> {
         db.createObjectStore('gates', { keyPath: 'id' });
         db.createObjectStore('gateProgress', { keyPath: 'gateId' });
         db.createObjectStore('gateKeys', { keyPath: 'id' });
+      }
+      if (oldVersion < 3) {
+        db.createObjectStore('skills');
       }
     },
   });
@@ -76,12 +89,13 @@ export function usePersistence() {
     gates: Gate[];
     gateProgress: GateProgress[];
     gateKeys: GateKey[];
+    skills: SkillTreeState | null;
   }> {
     isLoaded.value = false;
     
     const db = await getDB();
     
-    const [hunter, habits, completions, shadows, gates, gateProgress, gateKeys] = await Promise.all([
+    const [hunter, habits, completions, shadows, gates, gateProgress, gateKeys, skills] = await Promise.all([
       db.get('hunter', 'main'),
       db.getAll('habits'),
       db.getAll('completions'),
@@ -89,6 +103,7 @@ export function usePersistence() {
       db.getAll('gates'),
       db.getAll('gateProgress'),
       db.getAll('gateKeys'),
+      db.get('skills', 'main'),
     ]);
     
     isLoaded.value = true;
@@ -101,6 +116,7 @@ export function usePersistence() {
       gates: gates || [],
       gateProgress: gateProgress || [],
       gateKeys: gateKeys || [],
+      skills: skills || null,
     };
   }
 
@@ -112,52 +128,67 @@ export function usePersistence() {
     gates?: Gate[];
     gateProgress?: GateProgress[];
     gateKeys?: GateKey[];
+    skills?: SkillTreeState;
   }) {
     isSaving.value = true;
     
     const db = await getDB();
-    const tx = db.transaction(['hunter', 'habits', 'completions', 'shadows', 'gates', 'gateProgress', 'gateKeys'], 'readwrite');
+    const tx = db.transaction(
+      ['hunter', 'habits', 'completions', 'shadows', 'gates', 'gateProgress', 'gateKeys', 'skills'],
+      'readwrite'
+    );
     
     const promises: Promise<unknown>[] = [];
     if (data.hunter) {
       const store = getStore(tx, 'hunter');
-      promises.push(store.put(data.hunter, 'main'));
+      promises.push(store.put(toPlain(data.hunter), 'main'));
     }
     if (data.habits) {
       const store = getStore(tx, 'habits');
+      // Replace full collection so deletions are persisted too
+      store.clear();
       for (const habit of data.habits) {
-        promises.push(store.put(habit));
+        promises.push(store.put(toPlain(habit)));
       }
     }
     if (data.completions) {
       const store = getStore(tx, 'completions');
+      store.clear();
       for (const completion of data.completions) {
-        promises.push(store.put(completion));
+        promises.push(store.put(toPlain(completion)));
       }
     }
     if (data.shadows) {
       const store = getStore(tx, 'shadows');
+      store.clear();
       for (const shadow of data.shadows) {
-        promises.push(store.put(shadow));
+        promises.push(store.put(toPlain(shadow)));
       }
     }
     if (data.gates) {
       const store = getStore(tx, 'gates');
+      store.clear();
       for (const gate of data.gates) {
-        promises.push(store.put(gate));
+        promises.push(store.put(toPlain(gate)));
       }
     }
     if (data.gateProgress) {
       const store = getStore(tx, 'gateProgress');
+      store.clear();
       for (const progress of data.gateProgress) {
-        promises.push(store.put(progress));
+        promises.push(store.put(toPlain(progress)));
       }
     }
     if (data.gateKeys) {
       const store = getStore(tx, 'gateKeys');
+      store.clear();
       for (const key of data.gateKeys) {
-        promises.push(store.put(key));
+        promises.push(store.put(toPlain(key)));
       }
+    }
+    if (data.skills) {
+      const store = getStore(tx, 'skills');
+      promises.push(store.put(toPlain(data.skills), 'main'));
     }
     
     await Promise.all(promises);
@@ -167,7 +198,7 @@ export function usePersistence() {
 
   async function saveHunter(hunter: HunterState) {
     const db = await getDB();
-    await db.put('hunter', hunter, 'main');
+    await db.put('hunter', toPlain(hunter), 'main');
   }
 
   async function saveHabits(habits: Habit[]) {
@@ -175,7 +206,7 @@ export function usePersistence() {
     const tx = db.transaction('habits', 'readwrite');
     const store = getStore(tx, 'habits');
     for (const habit of habits) {
-      await store.put(habit);
+      await store.put(toPlain(habit));
     }
     await tx.done;
   }
@@ -185,7 +216,7 @@ export function usePersistence() {
     const tx = db.transaction('completions', 'readwrite');
     const store = getStore(tx, 'completions');
     for (const completion of completions) {
-      await store.put(completion);
+      await store.put(toPlain(completion));
     }
     await tx.done;
   }
@@ -195,7 +226,7 @@ export function usePersistence() {
     const tx = db.transaction('shadows', 'readwrite');
     const store = getStore(tx, 'shadows');
     for (const shadow of shadows) {
-      await store.put(shadow);
+      await store.put(toPlain(shadow));
     }
     await tx.done;
   }
@@ -208,6 +239,10 @@ export function usePersistence() {
       db.clear('habits'),
       db.clear('completions'),
       db.clear('shadows'),
+      db.clear('gates'),
+      db.clear('gateProgress'),
+      db.clear('gateKeys'),
+      db.clear('skills'),
     ]);
     isSaving.value = false;
   }

@@ -20,20 +20,24 @@ const DEFAULT_STATE: HunterState = {
   statPoints: 0,
 };
 
+function freshState(): HunterState {
+  return { ...DEFAULT_STATE, stats: { ...DEFAULT_STATS } };
+}
+
 export const useHunterStore = defineStore('hunter', () => {
-  const state = ref<HunterState>({ ...DEFAULT_STATE });
+  const state = ref<HunterState>(freshState());
   const isLoaded = ref(false);
   const pendingXpAnimation = ref<{ amount: number; stat?: keyof HunterStats } | null>(null);
 
   async function load(persistedState?: HunterState) {
     if (persistedState) {
-      state.value = { ...persistedState };
+      state.value = { ...persistedState, stats: { ...persistedState.stats } };
     }
     isLoaded.value = true;
   }
 
   function getPersistedState(): HunterState {
-    return { ...state.value };
+    return { ...state.value, stats: { ...state.value.stats } };
   }
 
   function addXp(amount: number, stat?: keyof HunterStats) {
@@ -80,7 +84,7 @@ export const useHunterStore = defineStore('hunter', () => {
   }
 
   function resetHunter() {
-    state.value = { ...DEFAULT_STATE };
+    state.value = freshState();
   }
 
   function clearAnimation() {
