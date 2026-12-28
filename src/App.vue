@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, computed, watch } from 'vue';
+import { onMounted, onUnmounted, computed, watch } from 'vue';
 import { RouterView, useRouter } from 'vue-router';
+import { useRegisterSW } from 'virtual:pwa-register/vue';
 import { useHunterStore } from './stores/hunter';
 import { useHabitsStore } from './stores/habits';
 import { useShadowsStore } from './stores/shadows';
@@ -8,10 +9,13 @@ import { useGatesStore } from './stores/gates';
 import { useSkillsStore } from './stores/skills';
 import { useAnimationStore } from './stores/animations';
 import { usePersistence } from './stores/persistence';
+import { useNotificationsStore } from './stores/notifications';
+import { usePwaStore } from './stores/pwa';
 import { useSFX } from './stores';
 import NotificationContainer from './components/ui/NotificationContainer.vue';
 import ToastContainer from './components/animations/ToastContainer.vue';
 import LevelUpModal from './components/animations/LevelUpModal.vue';
+import PwaUpdateBanner from './components/ui/PwaUpdateBanner.vue';
 import './assets/main.css';
 
 const router = useRouter();
@@ -22,29 +26,98 @@ const gatesStore = useGatesStore();
 const skillsStore = useSkillsStore();
 const animationStore = useAnimationStore();
 const persistence = usePersistence();
+const notificationsStore = useNotificationsStore();
+const pwaStore = usePwaStore();
 const sfx = useSFX();
 
 const currentRoute = computed(() => router.currentRoute.value.name);
+
+let updateTimer: number | undefined;
+
+// Single service worker registration (vite-plugin-pwa); shows the update prompt when a new version is waiting.
+const { needRefresh, updateServiceWorker } = useRegisterSW({
+  immediate: true,
+  onOfflineReady() {
+    notificationsStore.show('system', 'Ready Offline', 'The app is cached and ready to use without a connection.');
+  },
+  onRegisteredSW(_swUrl, registration) {
+    pwaStore.setServiceWorkerReady();
+    startUpdateChecks(registration);
+  },
+  onRegisterError(error) {
+    console.error('Service worker registration failed:', error);
+    pwaStore.setServiceWorkerError();
+  },
+});
+
+if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+  pwaStore.setServiceWorkerUnsupported();
+}
+
+function startUpdateChecks(registration?: ServiceWorkerRegistration) {
+  if (!registration) return;
+  if (updateTimer !== undefined) window.clearInterval(updateTimer);
+  // Check for a new deployment once an hour while the app stays open
+  updateTimer = window.setInterval(() => {
+    registration.update().catch(() => {
+      // Offline or transient network failures are fine; the next check will retry
+    });
+  }, 60 * 60 * 1000);
+}
 
 // Debounced autosave so every state change (XP, completions, gates, skills...) persists
 let persistenceReady = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
+function collectPersistedState() {
+  const gatesData = gatesStore.getPersistedState();
+  return {
+    hunter: hunterStore.getPersistedState(),
+    habits: habitsStore.habits,
+    completions: habitsStore.completions,
+    shadows: shadowsStore.shadows,
+    gates: gatesData.gates,
+    gateProgress: gatesData.progress,
+    gateKeys: gatesData.keys,
+    skills: skillsStore.getPersistedState(),
+  };
+}
+
+/** Writes all state to IndexedDB immediately. Safe to await before applying an update. */
+async function saveNow() {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+  if (!persistenceReady) return;
+  try {
+    await persistence.saveAll(collectPersistedState());
+  } catch (err) {
+    console.error('Autosave failed:', err);
+  }
+}
+
 function scheduleSave() {
   if (!persistenceReady) return;
-  clearTimeout(saveTimer);
+  if (saveTimer !== undefined) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    persistence.saveAll({
-      hunter: hunterStore.getPersistedState(),
-      habits: habitsStore.habits,
-      completions: habitsStore.completions,
-      shadows: shadowsStore.shadows,
-      gates: gatesStore.getPersistedState().gates,
-      gateProgress: gatesStore.getPersistedState().progress,
-      gateKeys: gatesStore.getPersistedState().keys,
-      skills: skillsStore.getPersistedState(),
-    }).catch((err) => console.error('Autosave failed:', err));
+    saveTimer = undefined;
+    void saveNow();
   }, 150);
+}
+
+function dismissUpdate() {
+  needRefresh.value = false;
+}
+
+async function applyUpdate() {
+  // Flush any pending autosave before the new service worker takes control and reloads the page
+  await saveNow();
+  try {
+    await updateServiceWorker(true);
+  } catch (err) {
+    console.error('Failed to apply update:', err);
+  }
 }
 
 watch(
@@ -102,16 +175,11 @@ onMounted(async () => {
   // Start autosaving after initial data is loaded, and persist any gates spawned above
   persistenceReady = true;
   scheduleSave();
-  
-  // Register service worker for PWA (base-aware for GitHub Pages)
-  if ('serviceWorker' in navigator) {
-    try {
-      const swUrl = `${import.meta.env.BASE_URL}sw.js`;
-      await navigator.serviceWorker.register(swUrl, { scope: import.meta.env.BASE_URL });
-    } catch (err) {
-      console.log('SW registration failed:', err);
-    }
-  }
+});
+
+onUnmounted(() => {
+  if (updateTimer !== undefined) window.clearInterval(updateTimer);
+  if (saveTimer !== undefined) clearTimeout(saveTimer);
 });
 </script>
 
@@ -191,5 +259,8 @@ onMounted(async () => {
     <!-- Animations -->
     <ToastContainer />
     <LevelUpModal v-model="animationStore.levelUpAnim" />
+
+    <!-- PWA update prompt -->
+    <PwaUpdateBanner :show="needRefresh" @update="applyUpdate" @dismiss="dismissUpdate" />
   </div>
 </template>

@@ -12,9 +12,13 @@ export default defineConfig({
   plugins: [
     vue(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'robots.txt', 'apple-touch-icon.png'],
+      // Show an in-app prompt instead of silently reloading while the hunter is mid-quest
+      registerType: 'prompt',
+      // The app registers via virtual:pwa-register/vue in App.vue — no extra registerSW.js
+      injectRegister: null,
+      includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'robots.txt'],
       manifest: {
+        id: BASE_PATH,
         name: 'Solo Leveling Habit Tracker',
         short_name: 'SL Habits',
         description: 'A Solo Leveling themed habit tracker - Level up your life like a hunter',
@@ -26,16 +30,28 @@ export default defineConfig({
         start_url: BASE_PATH,
         icons: [
           {
-            src: 'pwa-192x192.svg',
+            src: 'pwa-192x192.png',
             sizes: '192x192',
-            type: 'image/svg+xml',
-            purpose: 'any maskable',
+            type: 'image/png',
+            purpose: 'any',
           },
           {
-            src: 'pwa-512x512.svg',
+            src: 'pwa-512x512.png',
             sizes: '512x512',
-            type: 'image/svg+xml',
-            purpose: 'any maskable',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'pwa-maskable-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: 'pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
         categories: ['productivity', 'lifestyle', 'health'],
@@ -45,12 +61,15 @@ export default defineConfig({
             short_name: 'New Quest',
             description: 'Create a new daily quest',
             url: `${BASE_PATH}quests`,
-            icons: [{ src: 'pwa-192x192.svg', sizes: '192x192' }],
+            icons: [{ src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
           },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
+        cleanupOutdatedCaches: true,
+        // New worker claims open pages once the user accepts the update, triggering the reload
+        clientsClaim: true,
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

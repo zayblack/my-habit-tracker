@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useHunterStore } from '../stores/hunter';
 import { useHabitsStore } from '../stores/habits';
 import { useShadowsStore } from '../stores/shadows';
@@ -7,6 +7,8 @@ import { useGatesStore } from '../stores/gates';
 import { useSkillsStore } from '../stores/skills';
 import { usePersistence } from '../stores/persistence';
 import { useNotificationsStore } from '../stores/notifications';
+import { usePwaStore } from '../stores/pwa';
+import { BackupValidationError, createBackup, parseBackup } from '../utils/backup';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
@@ -18,23 +20,34 @@ const gatesStore = useGatesStore();
 const skillsStore = useSkillsStore();
 const persistence = usePersistence();
 const notificationsStore = useNotificationsStore();
+const pwaStore = usePwaStore();
 
 const showResetConfirm = ref(false);
 const showExportModal = ref(false);
 const exportData = ref('');
+const importError = ref('');
+const importing = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
 
-onMounted(() => {
-  // Check if PWA is installable
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.ready.then(() => {
-      // PWA is ready
-    });
+const MAX_IMPORT_MB = 5;
+const MAX_IMPORT_BYTES = MAX_IMPORT_MB * 1024 * 1024;
+
+const swStatus = computed(() => {
+  switch (pwaStore.serviceWorkerState) {
+    case 'ready':
+      return { label: pwaStore.serviceWorkerLabel, dotClass: 'bg-hunter-primary animate-pulse', textClass: 'text-hunter-primary' };
+    case 'error':
+      return { label: pwaStore.serviceWorkerLabel, dotClass: 'bg-hunter-red', textClass: 'text-hunter-red' };
+    case 'unsupported':
+      return { label: pwaStore.serviceWorkerLabel, dotClass: 'bg-hunter-textMuted', textClass: 'text-hunter-textMuted' };
+    default:
+      return { label: pwaStore.serviceWorkerLabel, dotClass: 'bg-hunter-gold', textClass: 'text-hunter-gold' };
   }
 });
 
-async function handleExport() {
+function handleExport() {
   const gatesData = gatesStore.getPersistedState();
-  const data = {
+  const data = createBackup({
     hunter: hunterStore.getPersistedState(),
     habits: habitsStore.habits,
     completions: habitsStore.completions,
@@ -43,54 +56,67 @@ async function handleExport() {
     gateProgress: gatesData.progress,
     gateKeys: gatesData.keys,
     skills: skillsStore.getPersistedState(),
-    exportedAt: Date.now(),
-    version: '1.0.0',
-  };
+  });
   exportData.value = JSON.stringify(data, null, 2);
   showExportModal.value = true;
 }
 
-function handleImport(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
+function chooseImportFile() {
+  importError.value = '';
+  fileInput.value?.click();
+}
+
+async function handleImport(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  // Reset the input so choosing the same file again still fires `change`
+  input.value = '';
   if (!file) return;
-  
-  const reader = new FileReader();
-  reader.onload = async (e) => {
-    try {
-      const data = JSON.parse(e.target?.result as string);
-      
-      if (data.hunter) await hunterStore.load(data.hunter);
-      if (data.habits) await habitsStore.load(data.habits, data.completions || []);
-      if (data.shadows) await shadowsStore.load(data.shadows);
-      if (data.gates) {
-        gatesStore.load({
-          gates: data.gates,
-          progress: data.gateProgress || [],
-          keys: data.gateKeys || [],
-        });
-      }
-      if (data.skills) skillsStore.load(data.skills);
-      
-      const gatesData = gatesStore.getPersistedState();
-      await persistence.saveAll({
-        hunter: hunterStore.getPersistedState(),
-        habits: habitsStore.habits,
-        completions: habitsStore.completions,
-        shadows: shadowsStore.shadows,
-        gates: gatesData.gates,
-        gateProgress: gatesData.progress,
-        gateKeys: gatesData.keys,
-        skills: skillsStore.getPersistedState(),
-      });
-      
-      notificationsStore.show('skill_unlock', 'Data imported successfully!');
-      location.reload();
-    } catch (err) {
-      notificationsStore.show('quest_complete', 'Import failed. Invalid file format.');
-    }
-  };
-  reader.readAsText(file);
-  (event.target as HTMLInputElement).value = '';
+
+  importError.value = '';
+  if (file.size > MAX_IMPORT_BYTES) {
+    importError.value = `Import failed: file is too large (max ${MAX_IMPORT_MB} MB).`;
+    return;
+  }
+
+  importing.value = true;
+  try {
+    const text = await file.text();
+    const data = parseBackup(text);
+
+    await hunterStore.load(data.hunter);
+    await habitsStore.load(data.habits, data.completions);
+    await shadowsStore.load(data.shadows);
+    gatesStore.load({
+      gates: data.gates,
+      progress: data.gateProgress,
+      keys: data.gateKeys,
+    });
+    skillsStore.load(data.skills);
+
+    const gatesData = gatesStore.getPersistedState();
+    await persistence.saveAll({
+      hunter: hunterStore.getPersistedState(),
+      habits: habitsStore.habits,
+      completions: habitsStore.completions,
+      shadows: shadowsStore.shadows,
+      gates: gatesData.gates,
+      gateProgress: gatesData.progress,
+      gateKeys: gatesData.keys,
+      skills: skillsStore.getPersistedState(),
+    });
+
+    notificationsStore.show('system', 'Backup Restored', 'Your hunter data has been imported.');
+    // Give the toast a moment to render before reloading into the restored state
+    window.setTimeout(() => window.location.reload(), 500);
+  } catch (err) {
+    importError.value =
+      err instanceof BackupValidationError
+        ? `Import failed: ${err.message}`
+        : 'Import failed: could not read that file.';
+  } finally {
+    importing.value = false;
+  }
 }
 
 function downloadExport() {
@@ -113,12 +139,20 @@ async function handleReset() {
   gatesStore.load({ gates: [], progress: [], keys: [] });
   skillsStore.resetSkills();
   showResetConfirm.value = false;
-  notificationsStore.show('skill_unlock', 'All data has been reset. Welcome back, Hunter.');
+  importError.value = '';
+  notificationsStore.show('system', 'System Reset', 'All data has been reset. Welcome back, Hunter.');
 }
 
-function installPWA() {
-  // This would be handled by the PWA plugin's beforeinstallprompt event
-  notificationsStore.show('skill_unlock', 'PWA installation is handled by your browser.');
+async function installPWA() {
+  const outcome = await pwaStore.promptInstall();
+
+  if (outcome === 'accepted') {
+    notificationsStore.show('system', 'App Installed', 'SL Habits has been added to your device.');
+  } else if (outcome === 'dismissed') {
+    notificationsStore.show('system', 'Installation Cancelled', 'You can install any time from Settings.');
+  } else {
+    notificationsStore.show('system', 'Install Unavailable', pwaStore.installInstructions);
+  }
 }
 </script>
 
@@ -187,15 +221,31 @@ function installPWA() {
               <p class="font-mono text-hunter-text">Import Data</p>
               <p class="text-hunter-textMuted text-sm">Restore from a previously exported JSON file</p>
             </div>
-            <label class="cursor-pointer">
-              <input type="file" accept=".json" @change="handleImport" class="sr-only" />
-              <Button variant="secondary">
-                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                </svg>
-                Import
-              </Button>
-            </label>
+            <input
+              ref="fileInput"
+              type="file"
+              accept=".json,application/json"
+              class="sr-only"
+              tabindex="-1"
+              aria-label="Choose backup file to import"
+              :disabled="importing"
+              @change="handleImport"
+            />
+            <Button variant="secondary" :loading="importing" @click="chooseImportFile">
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              Import
+            </Button>
+          </div>
+
+          <div
+            v-if="importError"
+            role="alert"
+            class="p-4 bg-hunter-red/10 border border-hunter-red/40 rounded-xl"
+          >
+            <p class="font-mono text-sm text-hunter-red break-words">{{ importError }}</p>
+            <p class="text-hunter-textMuted text-xs mt-1">Your existing data was not changed.</p>
           </div>
           
           <div class="flex items-center justify-between p-4 bg-hunter-red/10 border border-hunter-red/30 rounded-xl">
@@ -212,27 +262,61 @@ function installPWA() {
       <Card padding="lg">
         <h2 class="font-cinzel text-hunter-gold text-xl mb-4">Progressive Web App</h2>
         <div class="space-y-3">
-          <div class="flex items-center justify-between p-4 bg-hunter-bg border border-hunter-border rounded-xl">
-            <div>
-              <p class="font-mono text-hunter-text">Install as App</p>
-              <p class="text-hunter-textMuted text-sm">Add to home screen for offline access</p>
+          <div class="p-4 bg-hunter-bg border border-hunter-border rounded-xl">
+            <div class="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <p class="font-mono text-hunter-text">Install as App</p>
+                <p class="text-hunter-textMuted text-sm">
+                  {{ pwaStore.isInstalled ? 'SL Habits is installed on this device' : 'Add to home screen for offline access' }}
+                </p>
+              </div>
+
+              <span
+                v-if="pwaStore.isInstalled"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-hunter-primary/40 bg-hunter-primary/10 text-hunter-primary font-mono text-xs uppercase tracking-wider min-h-[44px]"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                </svg>
+                Installed
+              </span>
+
+              <Button v-else-if="pwaStore.canInstall" variant="primary" @click="installPWA">
+                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                </svg>
+                Install
+              </Button>
+
+              <span
+                v-else
+                class="inline-flex items-center px-4 py-2.5 rounded-lg border border-hunter-border bg-hunter-card text-hunter-textMuted font-mono text-xs uppercase tracking-wider min-h-[44px]"
+              >
+                Manual Install
+              </span>
             </div>
-            <Button variant="primary" @click="installPWA">
-              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-              </svg>
-              Install
-            </Button>
+
+            <div
+              v-if="!pwaStore.isInstalled && !pwaStore.canInstall"
+              class="mt-3 p-3 bg-hunter-card border border-hunter-border rounded-xl"
+            >
+              <p class="font-mono text-xs text-hunter-primary uppercase tracking-wider mb-1">
+                {{ pwaStore.isIOS ? 'iPhone / iPad' : 'Install from your browser' }}
+              </p>
+              <p class="text-hunter-textMuted text-sm">{{ pwaStore.installInstructions }}</p>
+            </div>
           </div>
           
           <div class="flex items-center justify-between p-4 bg-hunter-bg border border-hunter-border rounded-xl">
             <div>
               <p class="font-mono text-hunter-text">Offline Support</p>
-              <p class="text-hunter-textMuted text-sm">Data stored locally in IndexedDB</p>
+              <p class="text-hunter-textMuted text-sm">
+                Data stored locally in IndexedDB<span v-if="!pwaStore.isOnline"> • You are offline</span>
+              </p>
             </div>
-            <span class="flex items-center gap-2 text-hunter-primary font-mono text-sm">
-              <span class="w-2 h-2 rounded-full bg-hunter-primary animate-pulse"></span>
-              Active
+            <span class="flex items-center gap-2 font-mono text-sm" :class="swStatus.textClass">
+              <span class="w-2 h-2 rounded-full" :class="swStatus.dotClass"></span>
+              {{ swStatus.label }}
             </span>
           </div>
         </div>
