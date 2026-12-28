@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
-import type { Gate, GateProgress, GateKey, GateType } from '../types';
+import { ref, computed, watch } from 'vue';
+import type { Gate, GateProgress, GateKey, GateReward, GateType } from '../types';
 import { GATE_TEMPLATES, generateObjectives } from '../types/gates';
-import { generateId } from '../utils/dates';
+import { generateId, startOfDay, startOfWeek } from '../utils/dates';
 import { useHabitsStore } from './habits';
 import { useHunterStore } from './hunter';
 import { useNotificationsStore } from './notifications';
@@ -109,7 +109,7 @@ export const useGatesStore = defineStore('gates', () => {
     });
 
     // Notification
-    notificationsStore.show('quest_complete', `New Gate: ${gate.name}`, `${template.difficulty} ${template.type} Gate`, { gateId: gate.id });
+    notificationsStore.show('system', `New Gate: ${gate.name}`, `${template.difficulty} ${template.type} Gate`, { gateId: gate.id });
 
     return gate;
   }
@@ -156,8 +156,16 @@ export const useGatesStore = defineStore('gates', () => {
     const objective = progressRecord.objectives.find(o => o.id === objectiveId);
     if (!objective) return;
 
-    objective.current = Math.min(progress, objective.target);
+    const clamped = Math.min(progress, objective.target);
+    if (objective.current === clamped) return;
+
+    objective.current = clamped;
     progressRecord.lastUpdated = Date.now();
+
+    // Keep the gate's own objective view in sync (cards/detail read gate.objectives)
+    const gate = gates.value.find(g => g.id === gateId);
+    const gateObjective = gate?.objectives.find(o => o.id === objectiveId);
+    if (gateObjective) gateObjective.current = clamped;
 
     // Check if all objectives completed
     const allComplete = progressRecord.objectives.every(o => o.current >= o.target);
@@ -173,38 +181,31 @@ export const useGatesStore = defineStore('gates', () => {
     gate.completedAt = Date.now();
     gate.isActive = false;
 
-    // Give rewards
-    for (const reward of gate.rewards) {
-      giveReward(reward);
-    }
-
-    // Notification
-    notificationsStore.show('quest_complete', `Gate Cleared: ${gate.name}`, `Rewards claimed!`, { gateId });
+    notificationsStore.show('system', `Gate Cleared: ${gate.name}`, 'Claim your rewards in the Gates menu.', { gateId });
   }
 
-  function giveReward(reward: any) {
+  /**
+   * Applies a single gate reward and returns a human-readable summary (or null if it has no effect).
+   */
+  function giveReward(reward: GateReward): string | null {
     switch (reward.type) {
       case 'xp':
         hunterStore.addXp(reward.amount);
-        break;
+        return `+${reward.amount.toLocaleString()} XP`;
       case 'stat_points':
         hunterStore.state.statPoints += reward.amount;
-        break;
+        return `+${reward.amount} Stat Point${reward.amount === 1 ? '' : 's'}`;
       case 'gate_key':
         addGateKey(reward.amount);
-        break;
-      case 'shadow_fragment':
-        // Shadow fragments are used for shadow upgrades
-        break;
-      case 'stat_points':
-        hunterStore.state.statPoints += reward.amount;
-        break;
+        return `+${reward.amount} Gate Key${reward.amount === 1 ? '' : 's'}`;
       case 'xp_potion':
-        addGateKey(1); // Simplified - adds a key that can be used as XP potion
-        break;
+      case 'shadow_fragment':
+      case 'cosmetic':
       case 'streak_freeze':
-        // Add streak freeze to inventory
-        break;
+        // No inventory system yet — surface the reward description instead of silently dropping it
+        return reward.description || null;
+      default:
+        return null;
     }
   }
 
@@ -233,37 +234,56 @@ export const useGatesStore = defineStore('gates', () => {
     return true;
   }
 
+  function gatePeriodStart(gate: Gate): number {
+    if (gate.type === 'daily') return startOfDay().getTime();
+    if (gate.type === 'weekly') return startOfWeek().getTime();
+    return gate.spawnedAt; // special / boss gates run from when they spawned
+  }
+
   function checkGateProgress() {
+    const now = Date.now();
+    const difficultyOrder = ['Easy', 'Normal', 'Hard', 'S-Rank'];
+
     // Update progress based on habit completion
     for (const progress of gateProgress.value) {
       const gate = gates.value.find(g => g.id === progress.gateId);
-      if (!gate || gate.completedAt) continue;
+      if (!gate || gate.completedAt || !gate.isActive || gate.expiresAt <= now) continue;
+
+      const periodStart = gatePeriodStart(gate);
+      const periodCompletions = habitsStore.completions.filter(
+        c => c.completedAt >= periodStart && c.completedAt <= now
+      );
 
       for (const objective of progress.objectives) {
         let current = 0;
 
         switch (objective.type) {
           case 'complete_quests':
-            current = habitsStore.todayCompletions;
-            if (gate.type === 'weekly') {
-              // Weekly completions would need a different calculation
-              current = habitsStore.completions.filter(c => 
-                c.completedAt >= Date.now() - 604800000
-              ).length;
-            }
+            current = periodCompletions.length;
             break;
           case 'earn_xp':
-            // This would need XP tracking over time
+            current = periodCompletions.reduce((sum, c) => sum + c.xpGained, 0);
             break;
           case 'maintain_streak':
-            const maxStreak = Math.max(...habitsStore.habits.map(h => h.currentStreak));
-            current = maxStreak;
+            current = habitsStore.habits.reduce((max, h) => Math.max(max, h.currentStreak), 0);
             break;
-          case 'complete_difficulty':
-            current = habitsStore.habits.filter(h => 
-              h.difficulty === objective.difficulty && h.completions.length > 0
-            ).length;
+          case 'specific_quest':
+            current = periodCompletions.filter(c => c.habitId === objective.questId).length;
             break;
+          case 'earn_stat_xp':
+            current = periodCompletions.reduce((sum, c) => {
+              const habit = habitsStore.habits.find(h => h.id === c.habitId);
+              return habit && habit.stat === objective.stat ? sum + c.xpGained : sum;
+            }, 0);
+            break;
+          case 'complete_difficulty': {
+            const minIndex = objective.difficulty ? difficultyOrder.indexOf(objective.difficulty) : 0;
+            current = periodCompletions.filter(c => {
+              const habit = habitsStore.habits.find(h => h.id === c.habitId);
+              return habit && difficultyOrder.indexOf(habit.difficulty) >= minIndex;
+            }).length;
+            break;
+          }
         }
 
         if (current !== objective.current) {
@@ -278,26 +298,45 @@ export const useGatesStore = defineStore('gates', () => {
     if (!gate || !gate.completedAt || gate.claimedAt) return;
 
     gate.claimedAt = Date.now();
-    notificationsStore.show('quest_complete', `Rewards Claimed: ${gate.name}`, 'All rewards added to your inventory!');
+    const granted: string[] = [];
+    for (const reward of gate.rewards) {
+      const summary = giveReward(reward);
+      if (summary) granted.push(summary);
+    }
+    notificationsStore.show(
+      'system',
+      `Rewards Claimed: ${gate.name}`,
+      granted.length > 0 ? granted.join(' • ') : 'All rewards claimed',
+      { gateId }
+    );
   }
 
   // Auto-spawn gates on load
   function initializeGates() {
-    const now = Date.now();
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const weekStart = new Date(now);
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
-    weekStart.setHours(0, 0, 0, 0);
+    const todayStart = startOfDay().getTime();
+    const weekStart = startOfWeek().getTime();
 
     // Check if daily gates exist for today
-    const hasDaily = gates.value.some(g => g.type === 'daily' && g.spawnedAt >= todayStart.getTime());
+    const hasDaily = gates.value.some(g => g.type === 'daily' && g.spawnedAt >= todayStart);
     if (!hasDaily) spawnDailyGates();
 
     // Check if weekly gates exist for this week
-    const hasWeekly = gates.value.some(g => g.type === 'weekly' && g.spawnedAt >= weekStart.getTime());
+    const hasWeekly = gates.value.some(g => g.type === 'weekly' && g.spawnedAt >= weekStart);
     if (!hasWeekly) spawnWeeklyGates();
+
+    // Reflect any quest progress that already happened
+    checkGateProgress();
   }
+
+  // Re-evaluate gate objectives whenever quest completions or streaks change
+  watch(
+    () => [
+      habitsStore.completions.length,
+      habitsStore.completions.reduce((sum, c) => sum + c.xpGained, 0),
+      habitsStore.habits.map(h => `${h.id}:${h.currentStreak}`).join(','),
+    ],
+    () => checkGateProgress()
+  );
 
   return {
     gates,

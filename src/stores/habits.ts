@@ -4,7 +4,16 @@ import type { Habit, HabitCompletion, StatType } from '../types';
 import { DIFFICULTY_XP } from '../types';
 import { generateId } from '../utils/dates';
 import { calculateStatXpReward } from '../utils/xp';
-import { getStreak } from '../utils/dates';
+import { getStreak, getWeekStreak, startOfDay, startOfWeek } from '../utils/dates';
+
+/** Start of the current completion period: today for daily quests, this week (Mon) for weekly quests. */
+function periodStart(frequency: Habit['frequency']): number {
+  return (frequency === 'Weekly' ? startOfWeek() : startOfDay()).getTime();
+}
+
+function currentStreakFor(habit: Habit, dates: number[]): number {
+  return (habit.frequency === 'Weekly' ? getWeekStreak(dates) : getStreak(dates)).current;
+}
 
 export const useHabitsStore = defineStore('habits', () => {
   const habits = ref<Habit[]>([]);
@@ -35,39 +44,36 @@ export const useHabitsStore = defineStore('habits', () => {
   const activeHabits = computed(() => habits.value.filter(h => h.isActive));
 
   const todayQuests = computed(() => {
-    const today = Date.now();
-    return activeHabits.value.map(habit => {
-      const habitCompletions = getHabitCompletions(habit.id);
-      const completedToday = habitCompletions.some(c => {
-        const cDate = new Date(c.completedAt);
-        const todayDate = new Date(today);
-        return cDate.toDateString() === todayDate.toDateString();
-      });
-      const { current: streak } = getStreak(getHabitCompletionDates(habit.id));
-      
+    const todayStart = startOfDay().getTime();
+    return activeHabits.value.filter(h => h.frequency === 'Daily').map(habit => {
+      const completedToday = getHabitCompletions(habit.id).some(c => c.completedAt >= todayStart);
+      const dates = getHabitCompletionDates(habit.id);
+      const { current: streak } = getStreak(dates);
+      // XP reward shown is always what completing *now* would award (streak before this completion)
+      const rewardStreak = completedToday ? Math.max(streak - 1, 0) : streak;
+
       return {
         habit,
         completedToday,
         streak,
-        xpReward: calculateStatXpReward(habit.xpReward, streak),
+        xpReward: calculateStatXpReward(habit.xpReward, rewardStreak),
       };
     });
   });
 
   const weeklyQuests = computed(() => {
+    const weekStart = startOfWeek().getTime();
     return activeHabits.value.filter(h => h.frequency === 'Weekly').map(habit => {
-      const habitCompletions = getHabitCompletions(habit.id);
-      const weekStart = new Date();
-      weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
-      weekStart.setHours(0, 0, 0, 0);
-      const completedThisWeek = habitCompletions.some(c => c.completedAt >= weekStart.getTime());
-      const { current: streak } = getStreak(getHabitCompletionDates(habit.id));
-      
+      const completedThisWeek = getHabitCompletions(habit.id).some(c => c.completedAt >= weekStart);
+      const dates = getHabitCompletionDates(habit.id);
+      const { current: streak } = getWeekStreak(dates);
+      const rewardStreak = completedThisWeek ? Math.max(streak - 1, 0) : streak;
+
       return {
         habit,
         completedThisWeek,
         streak,
-        xpReward: calculateStatXpReward(habit.xpReward, streak),
+        xpReward: calculateStatXpReward(habit.xpReward, rewardStreak),
       };
     });
   });
@@ -114,78 +120,75 @@ export const useHabitsStore = defineStore('habits', () => {
     const habit = habits.value.find(h => h.id === habitId);
     if (!habit) return null;
 
-    const today = Date.now();
-    const todayStart = new Date(today);
-    todayStart.setHours(0, 0, 0, 0);
-    
-    // Check if already completed today
-    const alreadyCompleted = completions.value.some(c => 
-      c.habitId === habitId && c.completedAt >= todayStart.getTime()
+    const now = Date.now();
+    const start = periodStart(habit.frequency);
+
+    // Daily: once per day. Weekly: once per calendar week.
+    const alreadyCompleted = completions.value.some(c =>
+      c.habitId === habitId && c.completedAt >= start
     );
     if (alreadyCompleted) return null;
 
     const completionDates = getHabitCompletionDates(habitId);
-    const { current: streak } = getStreak(completionDates);
+    const streak = currentStreakFor(habit, completionDates);
     const newStreak = streak + 1;
-    
+
     const xpGained = calculateStatXpReward(habit.xpReward, streak);
-    
+
     const completion: HabitCompletion = {
       id: generateId(),
       habitId,
-      completedAt: today,
+      completedAt: now,
       xpGained,
       streakAtCompletion: newStreak,
     };
-    
+
     completions.value.push(completion);
-    
+
     // Update habit streak
     habit.currentStreak = newStreak;
     habit.longestStreak = Math.max(habit.longestStreak, newStreak);
-    habit.lastCompletedAt = today;
-    habit.completions.push(today);
-    habit.updatedAt = today;
-    
+    habit.lastCompletedAt = now;
+    habit.completions.push(now);
+    habit.updatedAt = now;
+
     return { xpGained, streak: newStreak };
   }
 
-  function uncompleteHabit(habitId: string) {
-    const today = Date.now();
-    const todayStart = new Date(today);
-    todayStart.setHours(0, 0, 0, 0);
-    
-    const completionIndex = completions.value.findIndex(c => 
-      c.habitId === habitId && c.completedAt >= todayStart.getTime()
-    );
-    
-    if (completionIndex !== -1) {
-      completions.value.splice(completionIndex, 1);
-      
-      const habit = habits.value.find(h => h.id === habitId);
-      if (habit) {
-        const dates = getHabitCompletionDates(habitId);
-        const { current: streak } = getStreak(dates);
-        habit.currentStreak = streak;
-        habit.lastCompletedAt = dates[0] || null;
-        habit.completions = dates;
-        habit.updatedAt = Date.now();
-      }
-    }
+  /**
+   * Removes the current period's completion (today for daily, this week for weekly).
+   * Returns the XP that was awarded for the removed completion(s) so the hunter store can reverse it.
+   */
+  function uncompleteHabit(habitId: string): { xpLost: number } | null {
+    const habit = habits.value.find(h => h.id === habitId);
+    if (!habit) return null;
+
+    const start = periodStart(habit.frequency);
+    const removed = completions.value.filter(c => c.habitId === habitId && c.completedAt >= start);
+    if (removed.length === 0) return null;
+
+    const removedIds = new Set(removed.map(c => c.id));
+    completions.value = completions.value.filter(c => !removedIds.has(c.id));
+
+    const xpLost = removed.reduce((sum, c) => sum + c.xpGained, 0);
+
+    const dates = getHabitCompletionDates(habitId);
+    habit.currentStreak = currentStreakFor(habit, dates);
+    habit.lastCompletedAt = dates[0] ?? null;
+    habit.completions = dates;
+    habit.updatedAt = Date.now();
+
+    return { xpLost };
   }
 
   function isHabitCompletedToday(habitId: string): boolean {
-    const today = Date.now();
-    const todayStart = new Date(today);
-    todayStart.setHours(0, 0, 0, 0);
-    return completions.value.some(c => c.habitId === habitId && c.completedAt >= todayStart.getTime());
+    const todayStart = startOfDay().getTime();
+    return completions.value.some(c => c.habitId === habitId && c.completedAt >= todayStart);
   }
 
   function isHabitCompletedThisWeek(habitId: string): boolean {
-    const weekStart = new Date();
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
-    weekStart.setHours(0, 0, 0, 0);
-    return completions.value.some(c => c.habitId === habitId && c.completedAt >= weekStart.getTime());
+    const weekStart = startOfWeek().getTime();
+    return completions.value.some(c => c.habitId === habitId && c.completedAt >= weekStart);
   }
 
   const habitsByStat = computed(() => {

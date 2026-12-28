@@ -75,6 +75,36 @@ export const useHunterStore = defineStore('hunter', () => {
     };
   }
 
+  /**
+   * Reverses previously awarded XP (used when a quest completion is undone).
+   * Recalculates level, rank and claws back stat points gained by the lost levels.
+   */
+  function removeXp(amount: number) {
+    const oldLevel = state.value.level;
+    const oldRank = state.value.rank;
+
+    state.value.totalXp = Math.max(0, state.value.totalXp - amount);
+
+    const { level, xpIntoLevel } = calculateLevelFromXp(state.value.totalXp);
+    state.value.level = level;
+    state.value.xp = xpIntoLevel;
+    state.value.rank = calculateRankFromXp(state.value.totalXp);
+
+    if (level < oldLevel) {
+      const pointsLost = getStatGainForLevel(oldLevel) - getStatGainForLevel(level);
+      state.value.statPoints = Math.max(0, state.value.statPoints - pointsLost);
+    }
+
+    pendingXpAnimation.value = null;
+
+    return {
+      oldLevel,
+      newLevel: level,
+      leveledDown: level < oldLevel,
+      rankDown: state.value.rank !== oldRank,
+    };
+  }
+
   function allocateStatPoint(stat: keyof HunterStats): boolean {
     if (state.value.statPoints <= 0) return false;
     
@@ -132,6 +162,7 @@ export const useHunterStore = defineStore('hunter', () => {
     load,
     getPersistedState,
     addXp,
+    removeXp,
     allocateStatPoint,
     resetHunter,
     clearAnimation,

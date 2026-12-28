@@ -32,6 +32,13 @@ const sfx = useSFX();
 
 const statColor = computed(() => STAT_COLORS[props.habit.stat as StatType]);
 const statIcon = computed(() => STAT_ICONS[props.habit.stat as StatType]);
+const isWeekly = computed(() => props.habit.frequency === 'Weekly');
+const displayStreak = computed(() => props.streak ?? props.habit.currentStreak);
+const streakUnit = computed(() => {
+  const base = isWeekly.value ? 'week' : 'day';
+  return displayStreak.value === 1 ? base : `${base}s`;
+});
+const displayXpReward = computed(() => props.xpReward ?? props.habit.xpReward);
 
 const cardClass = computed(() => {
   const base = 'group relative overflow-hidden';
@@ -81,8 +88,26 @@ function handleComplete() {
 }
 
 function handleUncomplete() {
-  habitsStore.uncompleteHabit(props.habit.id);
-  // Note: In a real app, you'd want to deduct XP, but for simplicity we'll skip that
+  const result = habitsStore.uncompleteHabit(props.habit.id);
+  if (!result) return;
+
+  // Reverse the XP that was awarded for the completion
+  if (result.xpLost > 0) {
+    hunterStore.removeXp(result.xpLost);
+  }
+
+  // If the streak dropped below what was needed for the shadow, remove it
+  const habit = habitsStore.habits.find(h => h.id === props.habit.id);
+  const shadow = shadowsStore.shadows.find(s => s.habitId === props.habit.id);
+  if (habit && shadow && habit.currentStreak < shadow.level * 7) {
+    shadowsStore.dismissShadow(shadow.id);
+  }
+
+  notificationsStore.show(
+    'system',
+    'Quest Undone',
+    `${props.habit.name} • -${result.xpLost} XP`
+  );
 }
 </script>
 
@@ -131,15 +156,15 @@ function handleUncomplete() {
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
             </svg>
-            <span class="font-mono font-bold">{{ streak || habit.currentStreak }}</span>
-            <span class="text-hunter-textMuted">days</span>
+            <span class="font-mono font-bold">{{ displayStreak }}</span>
+            <span class="text-hunter-textMuted">{{ streakUnit }}</span>
           </div>
           
           <div class="flex items-center gap-1.5 text-hunter-primary">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
             </svg>
-            <span class="font-mono font-bold">+{{ xpReward || habit.xpReward }} XP</span>
+            <span class="font-mono font-bold">+{{ displayXpReward }} XP</span>
           </div>
         </div>
         

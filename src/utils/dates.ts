@@ -66,52 +66,94 @@ export function daysBetween(date1: Date, date2: Date): number {
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
 
+/**
+ * Calendar-day distance between two timestamps (positive when `later` is after `earlier`).
+ * Uses rounded day math so DST transitions (23h / 25h days) still count as one day.
+ */
+export function dayDiff(later: number, earlier: number): number {
+  const a = startOfDay(new Date(later)).getTime();
+  const b = startOfDay(new Date(earlier)).getTime();
+  return Math.round((a - b) / 86400000);
+}
+
+/** Week distance between two timestamps based on Monday week starts. */
+export function weekDiff(later: number, earlier: number): number {
+  const a = startOfWeek(new Date(later)).getTime();
+  const b = startOfWeek(new Date(earlier)).getTime();
+  return Math.round((a - b) / 604800000);
+}
+
+function uniqueSortedDays(completionDates: number[]): number[] {
+  const days = completionDates.map((d) => startOfDay(new Date(d)).getTime());
+  return [...new Set(days)].sort((a, b) => b - a); // Most recent first
+}
+
+function uniqueSortedWeeks(completionDates: number[]): number[] {
+  const weeks = completionDates.map((d) => startOfWeek(new Date(d)).getTime());
+  return [...new Set(weeks)].sort((a, b) => b - a);
+}
+
 export function getStreak(completionDates: number[]): { current: number; longest: number } {
   if (completionDates.length === 0) return { current: 0, longest: 0 };
-  
-  const sorted = [...completionDates].sort((a, b) => b - a); // Most recent first
+
+  const days = uniqueSortedDays(completionDates);
   const today = startOfDay().getTime();
-  const yesterday = today - 86400000;
-  
-  let current = 0;
-  let longest = 0;
-  let tempStreak = 0;
-  let lastDate: number | null = null;
-  
-  for (const timestamp of sorted) {
-    const date = startOfDay(new Date(timestamp)).getTime();
-    
-    if (lastDate === null) {
-      // First (most recent) completion
-      if (date === today || date === yesterday) {
-        current = 1;
-        tempStreak = 1;
-      } else {
-        current = 0;
-        tempStreak = 0;
-      }
+  const yesterday = addDays(startOfDay(), -1).getTime();
+
+  let longest = 1;
+  let run = 1;
+  for (let i = 1; i < days.length; i++) {
+    if (dayDiff(days[i - 1], days[i]) === 1) {
+      run++;
     } else {
-      const diff = (lastDate - date) / 86400000;
-      if (diff === 1) {
-        tempStreak++;
-        if (date === today || date === yesterday) {
-          current = tempStreak;
-        }
-      } else {
-        longest = Math.max(longest, tempStreak);
-        tempStreak = 1;
-        if (date === today || date === yesterday) {
-          current = 1;
-        } else {
-          current = 0;
-        }
-      }
+      longest = Math.max(longest, run);
+      run = 1;
     }
-    lastDate = date;
   }
-  
-  longest = Math.max(longest, tempStreak);
-  
+  longest = Math.max(longest, run);
+
+  // Current streak only counts if the most recent completion is today or yesterday
+  let current = 0;
+  if (days[0] === today || days[0] === yesterday) {
+    current = 1;
+    for (let i = 1; i < days.length; i++) {
+      if (dayDiff(days[i - 1], days[i]) === 1) current++;
+      else break;
+    }
+  }
+
+  return { current, longest };
+}
+
+/** Weekly equivalent of getStreak: consecutive calendar weeks (Mon–Sun). */
+export function getWeekStreak(completionDates: number[]): { current: number; longest: number } {
+  if (completionDates.length === 0) return { current: 0, longest: 0 };
+
+  const weeks = uniqueSortedWeeks(completionDates);
+  const thisWeek = startOfWeek().getTime();
+  const lastWeek = startOfWeek(addDays(startOfWeek(), -7)).getTime();
+
+  let longest = 1;
+  let run = 1;
+  for (let i = 1; i < weeks.length; i++) {
+    if (weekDiff(weeks[i - 1], weeks[i]) === 1) {
+      run++;
+    } else {
+      longest = Math.max(longest, run);
+      run = 1;
+    }
+  }
+  longest = Math.max(longest, run);
+
+  let current = 0;
+  if (weeks[0] === thisWeek || weeks[0] === lastWeek) {
+    current = 1;
+    for (let i = 1; i < weeks.length; i++) {
+      if (weekDiff(weeks[i - 1], weeks[i]) === 1) current++;
+      else break;
+    }
+  }
+
   return { current, longest };
 }
 

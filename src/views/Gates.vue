@@ -71,14 +71,7 @@ function closeGateDetail() {
 
 function enterGate(gate: Gate) {
   if (!gatesStore.canEnterGate(gate)) return;
-  
-  const progress = gatesStore.gateProgress.find(p => p.gateId === gate.id);
-  if (!progress) return;
-  
-  for (const objective of progress.objectives) {
-    gatesStore.updateGateProgress(gate.id, objective.id, 0);
-  }
-  
+  // Objectives progress automatically as quests are completed — entering just opens the hunt
   closeGateDetail();
 }
 
