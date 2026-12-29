@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, useId } from 'vue';
 
 interface Props {
   modelValue: string;
@@ -9,6 +9,8 @@ interface Props {
   error?: string;
   disabled?: boolean;
   required?: boolean;
+  maxlength?: number;
+  autocomplete?: string;
   options?: { value: string; label: string }[];
   class?: string;
 }
@@ -24,6 +26,10 @@ const emit = defineEmits<{
   blur: [event: FocusEvent];
   focus: [event: FocusEvent];
 }>();
+
+const uid = useId();
+const inputId = computed(() => `input-${uid}`);
+const errorId = computed(() => `${inputId.value}-error`);
 
 const isFocused = ref(false);
 
@@ -41,43 +47,52 @@ const inputClasses = computed(() => `
 
 <template>
   <div :class="props.class">
-    <label v-if="label" :for="label.toLowerCase().replace(/\s+/g, '-')" class="block text-xs font-mono text-hunter-textMuted mb-1.5 uppercase tracking-wider">
-      {{ label }} {{ props.required ? '*' : '' }}
+    <label v-if="label" :for="inputId" class="block text-xs font-mono text-hunter-textMuted mb-1.5 uppercase tracking-wider">
+      {{ label }} <span v-if="props.required" aria-hidden="true">*</span>
     </label>
-    
+
     <input
       v-if="type !== 'textarea' && type !== 'select'"
+      :id="inputId"
       :type="type"
-      :id="label?.toLowerCase().replace(/\s+/g, '-')"
       :placeholder="placeholder"
       :value="modelValue"
       :disabled="disabled"
       :required="required"
+      :maxlength="maxlength"
+      :autocomplete="autocomplete"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="error ? errorId : undefined"
       :class="inputClasses"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
       @focus="isFocused = true; emit('focus', $event)"
       @blur="isFocused = false; emit('blur', $event)"
     />
-    
+
     <textarea
       v-else-if="type === 'textarea'"
-      :id="label?.toLowerCase().replace(/\s+/g, '-')"
+      :id="inputId"
       :placeholder="placeholder"
       :value="modelValue"
       :disabled="disabled"
       :required="required"
+      :maxlength="maxlength"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="error ? errorId : undefined"
       :class="inputClasses + ' min-h-[120px] resize-y'"
       @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
       @focus="isFocused = true; emit('focus', $event)"
       @blur="isFocused = false; emit('blur', $event)"
     />
-    
+
     <select
       v-else
-      :id="label?.toLowerCase().replace(/\s+/g, '-')"
+      :id="inputId"
       :value="modelValue"
       :disabled="disabled"
       :required="required"
+      :aria-invalid="error ? 'true' : undefined"
+      :aria-describedby="error ? errorId : undefined"
       :class="inputClasses"
       @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
       @focus="isFocused = true; emit('focus', $event)"
@@ -85,7 +100,7 @@ const inputClasses = computed(() => `
     >
       <option v-for="opt in options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
     </select>
-    
-    <p v-if="error" class="text-xs text-hunter-red mt-1.5 font-mono">{{ error }}</p>
+
+    <p v-if="error" :id="errorId" role="alert" class="text-xs text-hunter-red mt-1.5 font-mono">{{ error }}</p>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue';
+import { onMounted, computed, ref, type ComponentPublicInstance } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useHunterStore } from '../stores/hunter';
 import { useShadowsStore } from '../stores/shadows';
@@ -15,8 +15,12 @@ const habitsStore = useHabitsStore();
 const hunterStore = useHunterStore();
 const shadowsStore = useShadowsStore();
 
+const viewModes = ['overview', 'habit', 'calendar'] as const;
+type ViewMode = (typeof viewModes)[number];
+
 const selectedHabit = ref<Habit | null>(null);
-const viewMode = ref<'overview' | 'habit' | 'calendar'>('overview');
+const viewMode = ref<ViewMode>('overview');
+const tabRefs = ref<HTMLButtonElement[]>([]);
 
 onMounted(() => {
   habitsStore.load();
@@ -133,6 +137,42 @@ function closeHabitDetail() {
   selectedHabit.value = null;
   viewMode.value = 'overview';
 }
+
+function selectTab(mode: ViewMode) {
+  viewMode.value = mode;
+  if (mode !== 'habit') selectedHabit.value = null;
+}
+
+function setTabRef(el: Element | ComponentPublicInstance | null, index: number) {
+  if (el instanceof HTMLButtonElement) tabRefs.value[index] = el;
+}
+
+function focusTab(index: number) {
+  const next = (index + viewModes.length) % viewModes.length;
+  selectTab(viewModes[next]);
+  tabRefs.value[next]?.focus();
+}
+
+function handleTabKeydown(event: KeyboardEvent, index: number) {
+  switch (event.key) {
+    case 'ArrowRight':
+      event.preventDefault();
+      focusTab(index + 1);
+      break;
+    case 'ArrowLeft':
+      event.preventDefault();
+      focusTab(index - 1);
+      break;
+    case 'Home':
+      event.preventDefault();
+      focusTab(0);
+      break;
+    case 'End':
+      event.preventDefault();
+      focusTab(viewModes.length - 1);
+      break;
+  }
+}
 </script>
 
 <template>
@@ -154,13 +194,21 @@ function closeHabitDetail() {
       </header>
 
       <!-- Tab Navigation -->
-      <div class="flex gap-2 border-b border-hunter-border/50">
+      <div class="flex gap-2 border-b border-hunter-border/50 overflow-x-auto" role="tablist" aria-label="Profile views">
         <button
-          v-for="mode in ['overview', 'habit', 'calendar']"
+          v-for="(mode, index) in viewModes"
           :key="mode"
-          @click="viewMode = mode as any; selectedHabit = null"
+          :ref="(el) => setTabRef(el, index)"
+          type="button"
+          role="tab"
+          :id="`profile-tab-${mode}`"
+          :aria-selected="viewMode === mode"
+          :aria-controls="`profile-panel-${mode}`"
+          :tabindex="viewMode === mode ? 0 : -1"
+          @click="selectTab(mode)"
+          @keydown="handleTabKeydown($event, index)"
           :class="[
-            'px-4 py-2 text-sm font-mono rounded-t-xl transition-all',
+            'px-4 py-2.5 min-h-[44px] text-sm font-mono rounded-t-xl transition-all whitespace-nowrap',
             viewMode === mode
               ? 'bg-hunter-primary/20 text-hunter-primary border-b-2 border-hunter-primary'
               : 'text-hunter-textMuted hover:text-hunter-text'
@@ -171,7 +219,13 @@ function closeHabitDetail() {
       </div>
 
       <!-- Overview Tab -->
-      <div v-if="viewMode === 'overview'" class="space-y-6 animate-in">
+      <div
+        v-if="viewMode === 'overview'"
+        id="profile-panel-overview"
+        role="tabpanel"
+        aria-labelledby="profile-tab-overview"
+        class="space-y-6 animate-in"
+      >
         <!-- Stats Summary -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card variant="glow" padding="lg" class="text-center">
@@ -217,36 +271,44 @@ function closeHabitDetail() {
             No active quests. Create one in the Quests tab.
           </div>
           <div v-else class="space-y-3">
-            <div
+            <button
               v-for="habit in activeHabits"
               :key="habit.id"
+              type="button"
               @click="selectHabit(habit)"
-              class="p-4 bg-hunter-bg border border-hunter-border/50 rounded-xl hover:border-hunter-primary/50 transition-all cursor-pointer flex items-center justify-between gap-4"
+              class="w-full min-h-[44px] p-4 bg-hunter-bg border border-hunter-border/50 rounded-xl hover:border-hunter-primary/50 transition-all flex items-center justify-between gap-4 text-left"
+              :aria-label="`View details for ${habit.name}`"
             >
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg flex items-center justify-center" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[habit.stat]}30, ${STAT_COLORS[habit.stat]}10)`, color: STAT_COLORS[habit.stat] }">
+              <span class="flex items-center gap-3">
+                <span class="w-10 h-10 rounded-lg flex items-center justify-center" aria-hidden="true" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[habit.stat]}30, ${STAT_COLORS[habit.stat]}10)`, color: STAT_COLORS[habit.stat] }">
                   {{ STAT_ICONS[habit.stat] }}
-                </div>
-                <div>
-                  <p class="font-cinzel text-hunter-text">{{ habit.name }}</p>
-                  <p class="text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} day streak • {{ habit.completions.length }} total</p>
-                </div>
-              </div>
-              <span class="text-hunter-primary font-mono text-sm">View Details</span>
-            </div>
+                </span>
+                <span>
+                  <span class="block font-cinzel text-hunter-text">{{ habit.name }}</span>
+                  <span class="block text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} day streak • {{ habit.completions.length }} total</span>
+                </span>
+              </span>
+              <span class="text-hunter-primary font-mono text-sm whitespace-nowrap">View Details</span>
+            </button>
           </div>
         </Card>
       </div>
 
       <!-- Habit Detail Tab -->
-      <div v-if="viewMode === 'habit' && selectedHabit" class="space-y-6 animate-in">
+      <div
+        v-if="viewMode === 'habit' && selectedHabit"
+        id="profile-panel-habit"
+        role="tabpanel"
+        aria-labelledby="profile-tab-habit"
+        class="space-y-6 animate-in"
+      >
         <Button variant="ghost" size="sm" @click="closeHabitDetail" class="text-hunter-textMuted hover:text-hunter-text">
           ← Back to Overview
         </Button>
         
         <Card variant="glow" padding="lg">
           <div class="flex items-center gap-4 mb-6">
-            <div class="w-16 h-16 rounded-xl flex items-center justify-center text-3xl" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[selectedHabit.stat]}30, ${STAT_COLORS[selectedHabit.stat]}10)`, color: STAT_COLORS[selectedHabit.stat] }">
+            <div class="w-16 h-16 rounded-xl flex items-center justify-center text-3xl" aria-hidden="true" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[selectedHabit.stat]}30, ${STAT_COLORS[selectedHabit.stat]}10)`, color: STAT_COLORS[selectedHabit.stat] }">
               {{ STAT_ICONS[selectedHabit.stat] }}
             </div>
             <div>
@@ -301,13 +363,20 @@ function closeHabitDetail() {
       </div>
 
       <!-- Calendar Tab -->
-      <div v-if="viewMode === 'calendar'" class="animate-in">
+      <div
+        v-if="viewMode === 'calendar'"
+        id="profile-panel-calendar"
+        role="tabpanel"
+        aria-labelledby="profile-tab-calendar"
+        class="animate-in"
+      >
         <Card variant="glow" padding="lg">
           <h3 class="font-cinzel text-hunter-gold text-lg mb-4">Completion Calendar</h3>
           <p class="text-hunter-textMuted text-sm mb-6">Green days show quest completions. Darker = more completions.</p>
           
           <div class="overflow-x-auto">
             <table class="w-full border-collapse">
+              <caption class="sr-only">Monthly quest completion calendar</caption>
               <thead>
                 <tr>
                   <th v-for="d in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']" :key="d" class="text-xs font-mono text-hunter-textMuted py-2 px-1">{{ d }}</th>
@@ -316,12 +385,14 @@ function closeHabitDetail() {
               <tbody>
                 <tr v-for="week in calendarWeeks" :key="week[0]?.date?.toISOString()">
                   <td v-for="day in week" :key="day.date?.toISOString()" class="w-10 h-10">
-                    <div 
+                    <div
                       v-if="day.inMonth"
+                      role="img"
                       class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono transition-all"
+                      :aria-label="`${formatDate(day.date.getTime())}: ${day.completions} completion${day.completions === 1 ? '' : 's'}${day.isToday ? ', today' : ''}`"
                       :class="[
-                        day.completions > 0 
-                          ? 'bg-hunter-primary' 
+                        day.completions > 0
+                          ? 'bg-hunter-primary'
                           : 'bg-hunter-border/30',
                         day.isToday ? 'ring-2 ring-hunter-gold' : '',
                         day.completions > 3 ? 'bg-hunter-primary/80' : '',
@@ -331,7 +402,7 @@ function closeHabitDetail() {
                     >
                       {{ day.date.getDate() }}
                     </div>
-                    <div v-else class="w-8 h-8" />
+                    <div v-else class="w-8 h-8" aria-hidden="true" />
                   </td>
                 </tr>
               </tbody>
@@ -340,15 +411,15 @@ function closeHabitDetail() {
 
           <div class="flex items-center justify-center gap-4 mt-4 text-xs font-mono text-hunter-textMuted">
             <div class="flex items-center gap-2">
-              <div class="w-4 h-4 rounded bg-hunter-border/30" />
+              <div class="w-4 h-4 rounded bg-hunter-border/30" aria-hidden="true" />
               <span>No completions</span>
             </div>
             <div class="flex items-center gap-2">
-              <div class="w-4 h-4 rounded bg-hunter-primary/40" />
+              <div class="w-4 h-4 rounded bg-hunter-primary/40" aria-hidden="true" />
               <span>1-2 completions</span>
             </div>
             <div class="flex items-center gap-2">
-              <div class="w-4 h-4 rounded bg-hunter-primary/60" />
+              <div class="w-4 h-4 rounded bg-hunter-primary/60" aria-hidden="true" />
               <span>3+ completions</span>
             </div>
           </div>

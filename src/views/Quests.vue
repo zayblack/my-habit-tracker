@@ -8,12 +8,15 @@ import Card from '../components/ui/Card.vue';
 import DifficultyBadge from '../components/ui/DifficultyBadge.vue';
 import type { QuestDifficulty, QuestFrequency, StatType, Habit } from '../types';
 import { STAT_ICONS, STAT_COLORS, STAT_LABELS } from '../types';
+import { useDialog } from '../composables/useDialog';
 
 const habitsStore = useHabitsStore();
 const persistence = usePersistence();
 
 const showHabitForm = ref(false);
 const editingHabit = ref<Habit | null>(null);
+const habitToDelete = ref<Habit | null>(null);
+const deleteDialogRef = ref<HTMLElement | null>(null);
 const filterDifficulty = ref<QuestDifficulty | 'All'>('All');
 const filterFrequency = ref<QuestFrequency | 'All'>('All');
 const filterStat = ref<StatType | 'All'>('All');
@@ -58,15 +61,29 @@ async function handleHabitSubmit(habitData: { name: string; description: string;
   });
 }
 
-function handleDelete(habitId: string) {
-  if (confirm('Delete this quest permanently?')) {
-    habitsStore.deleteHabit(habitId);
-    persistence.saveAll({
-      habits: habitsStore.habits,
-      completions: habitsStore.completions,
-    });
-  }
+function requestDelete(habit: Habit) {
+  habitToDelete.value = habit;
 }
+
+function cancelDelete() {
+  habitToDelete.value = null;
+}
+
+function confirmDelete() {
+  if (!habitToDelete.value) return;
+  habitsStore.deleteHabit(habitToDelete.value.id);
+  persistence.saveAll({
+    habits: habitsStore.habits,
+    completions: habitsStore.completions,
+  });
+  habitToDelete.value = null;
+}
+
+useDialog({
+  open: () => habitToDelete.value !== null,
+  dialogRef: deleteDialogRef,
+  onClose: cancelDelete,
+});
 
 function handleToggleActive(habitId: string) {
   habitsStore.toggleHabitActive(habitId);
@@ -91,7 +108,7 @@ function handleToggleActive(habitId: string) {
           <p class="text-hunter-textMuted font-mono text-sm mt-1">Manage your daily and weekly quests</p>
         </div>
         <Button variant="gold" @click="handleNewQuestClick">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
           </svg>
           New Quest
@@ -102,30 +119,33 @@ function handleToggleActive(habitId: string) {
       <Card padding="md" class="border-hunter-border/50">
         <div class="flex flex-wrap gap-3">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-mono text-hunter-textMuted">Difficulty:</span>
+            <label for="filter-difficulty" class="text-xs font-mono text-hunter-textMuted">Difficulty:</label>
             <select
+              id="filter-difficulty"
               v-model="filterDifficulty"
-              class="bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+              class="min-h-[44px] bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
             >
               <option v-for="d in difficulties" :key="d" :value="d">{{ d }}</option>
             </select>
           </div>
-          
+
           <div class="flex items-center gap-2">
-            <span class="text-xs font-mono text-hunter-textMuted">Frequency:</span>
+            <label for="filter-frequency" class="text-xs font-mono text-hunter-textMuted">Frequency:</label>
             <select
+              id="filter-frequency"
               v-model="filterFrequency"
-              class="bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+              class="min-h-[44px] bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
             >
               <option v-for="f in frequencies" :key="f" :value="f">{{ f }}</option>
             </select>
           </div>
-          
+
           <div class="flex items-center gap-2">
-            <span class="text-xs font-mono text-hunter-textMuted">Stat:</span>
+            <label for="filter-stat" class="text-xs font-mono text-hunter-textMuted">Stat:</label>
             <select
+              id="filter-stat"
               v-model="filterStat"
-              class="bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+              class="min-h-[44px] bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
             >
               <option v-for="s in stats" :key="s" :value="s">{{ s === 'All' ? 'All' : STAT_LABELS[s] }}</option>
             </select>
@@ -136,7 +156,7 @@ function handleToggleActive(habitId: string) {
       <!-- Habits List -->
       <div v-if="filteredHabits.length === 0" class="text-center py-12">
         <Card variant="glow" padding="lg" class="max-w-md mx-auto">
-          <div class="text-6xl mb-4">📋</div>
+          <div class="text-6xl mb-4" aria-hidden="true">📋</div>
           <h3 class="font-cinzel text-hunter-gold text-xl mb-2">No Quests Found</h3>
           <p class="text-hunter-textMuted mb-6">
             <span v-if="habitsStore.habits.length === 0">Create your first quest to begin.</span>
@@ -153,10 +173,9 @@ function handleToggleActive(habitId: string) {
           :key="habit.id"
           class="group relative"
         >
-          <Card 
-            variant="glow" 
-            padding="md" 
-            hover 
+          <Card
+            variant="glow"
+            padding="md"
             :class="cardClass(habit)"
           >
             <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -175,8 +194,9 @@ function handleToggleActive(habitId: string) {
                 </div>
                 
                 <div class="flex items-center gap-3">
-                  <div 
+                  <div
                     class="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
+                    aria-hidden="true"
                     :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[habit.stat]}30, ${STAT_COLORS[habit.stat]}10)`, color: STAT_COLORS[habit.stat] }"
                   >
                     {{ STAT_ICONS[habit.stat] }}
@@ -202,28 +222,31 @@ function handleToggleActive(habitId: string) {
                   variant="ghost"
                   @click="openHabitForm(habit)"
                   class="text-hunter-textMuted hover:text-hunter-primary"
+                  :aria-label="`Edit ${habit.name}`"
                 >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                   </svg>
                 </Button>
-                
+
                 <Button
                   size="sm"
                   :variant="habit.isActive ? 'secondary' : 'primary'"
                   @click="handleToggleActive(habit.id)"
                   class="text-xs"
+                  :aria-label="habit.isActive ? `Deactivate ${habit.name}` : `Activate ${habit.name}`"
                 >
                   {{ habit.isActive ? 'Deactivate' : 'Activate' }}
                 </Button>
-                
+
                 <Button
                   size="sm"
                   variant="danger"
-                  @click="handleDelete(habit.id)"
+                  @click="requestDelete(habit)"
                   class="text-hunter-red hover:text-white"
+                  :aria-label="`Delete ${habit.name}`"
                 >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                 </Button>
@@ -240,5 +263,30 @@ function handleToggleActive(habitId: string) {
       :modelValue="editingHabit"
       @submit="handleHabitSubmit"
     />
+
+    <!-- Delete Confirmation Dialog -->
+    <Transition name="modal-fade">
+      <div v-if="habitToDelete" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="cancelDelete" />
+        <div
+          ref="deleteDialogRef"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-quest-title"
+          aria-describedby="delete-quest-desc"
+          tabindex="-1"
+          class="relative w-full max-w-md bg-hunter-card border border-hunter-red/50 rounded-2xl p-6 shadow-glow-red animate-modal-in"
+        >
+          <h2 id="delete-quest-title" class="font-cinzel text-hunter-red text-xl mb-2">Delete Quest</h2>
+          <p id="delete-quest-desc" class="text-hunter-textMuted mb-6">
+            Permanently delete <span class="font-mono text-hunter-text">{{ habitToDelete.name }}</span> and its completion history? This cannot be undone.
+          </p>
+          <div class="flex gap-3">
+            <Button variant="secondary" class="flex-1" @click="cancelDelete" data-autofocus>Cancel</Button>
+            <Button variant="danger" class="flex-1" @click="confirmDelete">Delete</Button>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>

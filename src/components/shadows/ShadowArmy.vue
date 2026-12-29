@@ -64,7 +64,7 @@ const hasShadows = computed(() => shadowsStore.shadows.length > 0);
     
     <!-- Empty State -->
     <div v-else class="text-center py-12">
-      <div class="text-6xl mb-4">👻</div>
+      <div class="text-6xl mb-4" aria-hidden="true">👻</div>
       <h3 class="font-cinzel text-hunter-gold text-xl mb-2">No Shadows Yet</h3>
       <p class="text-hunter-textMuted mb-6 max-w-md mx-auto">
         Complete a habit quest for 7 consecutive days to extract its shadow into your army.

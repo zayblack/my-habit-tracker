@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, computed, ref, type ComputedRef } from 'vue';
+import { onMounted, computed, ref } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useHunterStore } from '../stores/hunter';
 import { useShadowsStore } from '../stores/shadows';
@@ -8,9 +8,15 @@ import Button from '../components/ui/Button.vue';
 import StatBar from '../components/ui/StatBar.vue';
 import { formatDate, startOfWeek, endOfWeek, startOfDay, isSameMonth } from '../utils/dates';
 import type { StatType, QuestDifficulty } from '../types';
-import { getDifficultyColor } from '../types/gates';
-// Re-export for template usage - accepts both QuestDifficulty and GateDifficulty
-const getDifficultyColorTemplate = (difficulty: QuestDifficulty | string) => getDifficultyColor(difficulty as any);
+import { DIFFICULTY_COLORS } from '../types';
+import { useDialog } from '../composables/useDialog';
+
+const difficulties: QuestDifficulty[] = ['Easy', 'Normal', 'Hard', 'S-Rank'];
+const defaultDifficultyColor = '#94a3b8';
+
+function getDifficultyColorTemplate(difficulty: QuestDifficulty | undefined): string {
+  return difficulty ? DIFFICULTY_COLORS[difficulty] ?? defaultDifficultyColor : defaultDifficultyColor;
+}
 
 const habitsStore = useHabitsStore();
 const hunterStore = useHunterStore();
@@ -20,6 +26,7 @@ const selectedPeriod = ref<'week' | 'month' | 'year' | 'all'>('month');
 const selectedStat = ref<StatType | 'all'>('all');
 const showExportModal = ref(false);
 const exportData = ref('');
+const exportDialogRef = ref<HTMLElement | null>(null);
 
 onMounted(() => {
   habitsStore.load();
@@ -80,7 +87,7 @@ const questsByDifficulty = computed(() => {
     if (habit) diffs[habit.difficulty] = (diffs[habit.difficulty] || 0) + 1;
   }
   return diffs;
-}) as ComputedRef<Record<string, number>>;
+});
 
 const currentStreak = computed(() => {
   let streak = 0;
@@ -101,7 +108,7 @@ const currentStreak = computed(() => {
     }
   }
   return streak;
-}) as ComputedRef<number>;
+});
 
 const longestStreak = computed(() => {
   let maxStreak = 0;
@@ -125,7 +132,7 @@ const longestStreak = computed(() => {
     lastDate = date;
   }
   return Math.max(maxStreak, current);
-}) as ComputedRef<number>;
+});
 
 const totalXpInPeriod = computed(() => 
   completionsInPeriod.value.reduce((sum, c) => sum + c.xpGained, 0)
@@ -242,6 +249,27 @@ function generateWeeklyReport() {
   showExportModal.value = true;
 }
 
+function closeExportModal() {
+  showExportModal.value = false;
+}
+
+function downloadExport() {
+  const blob = new Blob([exportData.value], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `hunter-analytics-${selectedPeriod.value}-${Date.now()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showExportModal.value = false;
+}
+
+useDialog({
+  open: () => showExportModal.value,
+  dialogRef: exportDialogRef,
+  onClose: closeExportModal,
+});
+
 const calendarWeeks = computed(() => {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -315,21 +343,21 @@ const STAT_ICONS: Record<string, string> = {
           <h1 class="font-cinzel text-3xl sm:text-4xl text-hunter-gold tracking-tighter">Analytics</h1>
           <p class="text-hunter-textMuted font-mono text-sm mt-1">Your hunter performance metrics</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <Button variant="primary" @click="generateWeeklyReport">
-            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V17a2 2 0 01-2 2h-5.414a1 1 0 01-.707-.293l-5.414-5.414a1 1 0 01-.293-.707z" />
             </svg>
             Weekly Report
           </Button>
           <Button variant="gold" @click="handleExport">
-            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
             Export JSON
           </Button>
           <Button variant="secondary" @click="exportCSV">
-            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m-3 3H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V17a2 2 0 01-2 2h-5.414a1 1 0 00-.707-.293l-3.707 3.707a1 1 0 01-1.414 0z" />
             </svg>
             Export CSV
@@ -341,19 +369,21 @@ const STAT_ICONS: Record<string, string> = {
       <Card padding="md" class="border-hunter-border/50">
         <div class="flex flex-wrap gap-4">
           <div class="flex items-center gap-2 flex-1 min-w-[200px]">
-            <label class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider mr-2">Period:</label>
+            <label for="analytics-period" class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider mr-2">Period:</label>
             <select
+              id="analytics-period"
               v-model="selectedPeriod"
-              class="flex-1 bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+              class="flex-1 min-h-[44px] bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
             >
               <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
           </div>
           <div class="flex items-center gap-2 flex-1 min-w-[200px]">
-            <label class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider mr-2">Stat:</label>
+            <label for="analytics-stat" class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider mr-2">Stat:</label>
             <select
+              id="analytics-stat"
               v-model="selectedStat"
-              class="flex-1 bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+              class="flex-1 min-h-[44px] bg-hunter-bg border border-hunter-border rounded-lg px-3 py-2 text-sm font-mono text-hunter-text focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
             >
               <option v-for="opt in statOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
@@ -401,7 +431,14 @@ const STAT_ICONS: Record<string, string> = {
                 <span class="text-hunter-textMuted">Last Week</span>
                 <span class="font-mono">{{ xpVelocity.lastWeek.toLocaleString() }} XP</span>
               </div>
-              <div class="h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+              <div
+                class="h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+                role="progressbar"
+                aria-label="Last week XP share"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="Math.round((xpVelocity.lastWeek / (xpVelocity.thisWeek + xpVelocity.lastWeek || 1)) * 100)"
+              >
                 <div
                   class="h-full rounded-full bg-hunter-textMuted/30 transition-all duration-1000"
                   :style="{ width: `${Math.max(5, (xpVelocity.lastWeek / (xpVelocity.thisWeek + xpVelocity.lastWeek || 1)) * 100)}%` }"
@@ -413,7 +450,14 @@ const STAT_ICONS: Record<string, string> = {
                 <span class="text-hunter-textMuted">This Week</span>
                 <span class="font-mono text-hunter-primary">{{ xpVelocity.thisWeek.toLocaleString() }} XP</span>
               </div>
-              <div class="h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+              <div
+                class="h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+                role="progressbar"
+                aria-label="This week XP share"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="Math.round((xpVelocity.thisWeek / (xpVelocity.thisWeek + xpVelocity.lastWeek || 1)) * 100)"
+              >
                 <div
                   class="h-full rounded-full bg-gradient-to-r from-hunter-primary to-hunter-primaryGlow transition-all duration-1000 shadow-glow-blue"
                   :style="{ width: `${Math.max(5, (xpVelocity.thisWeek / (xpVelocity.thisWeek + xpVelocity.lastWeek || 1)) * 100)}%` }"
@@ -449,7 +493,7 @@ const STAT_ICONS: Record<string, string> = {
       <Card variant="glow" padding="lg">
         <h3 class="font-cinzel text-hunter-gold text-lg mb-4">Quest Difficulty Breakdown</h3>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div v-for="diff in ['Easy', 'Normal', 'Hard', 'S-Rank']" :key="diff" class="text-center p-4 bg-hunter-bg border border-hunter-border/50 rounded-xl">
+          <div v-for="diff in difficulties" :key="diff" class="text-center p-4 bg-hunter-bg border border-hunter-border/50 rounded-xl">
             <p class="font-cinzel text-3xl" :style="{ color: getDifficultyColorTemplate(diff) }">{{ questsByDifficulty[diff] || 0 }}</p>
             <p class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">{{ diff }}</p>
           </div>
@@ -462,6 +506,7 @@ const STAT_ICONS: Record<string, string> = {
         <p class="text-hunter-textMuted text-sm mb-4">Green intensity = completions per day</p>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
+            <caption class="sr-only">Monthly quest activity calendar</caption>
             <thead>
               <tr>
                 <th v-for="d in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']" :key="d" class="text-xs font-mono text-hunter-textMuted py-2 px-1">{{ d }}</th>
@@ -470,9 +515,11 @@ const STAT_ICONS: Record<string, string> = {
             <tbody>
               <tr v-for="week in calendarWeeks" :key="week[0]?.date?.toISOString()">
                 <td v-for="day in week" :key="day.date?.toISOString()" class="w-10 h-10">
-                  <div 
+                  <div
                     v-if="day.inMonth"
+                    role="img"
                     class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono transition-all"
+                    :aria-label="`${formatDate(day.date.getTime())}: ${day.completions} completion${day.completions === 1 ? '' : 's'}${day.isToday ? ', today' : ''}`"
                     :class="[
                       day.completions > 0 ? 'bg-hunter-primary' : 'bg-hunter-border/30',
                       day.isToday ? 'ring-2 ring-hunter-gold' : '',
@@ -483,7 +530,7 @@ const STAT_ICONS: Record<string, string> = {
                   >
                     {{ day.date.getDate() }}
                   </div>
-                  <div v-else class="w-8 h-8" />
+                  <div v-else class="w-8 h-8" aria-hidden="true" />
                 </td>
               </tr>
             </tbody>
@@ -492,15 +539,15 @@ const STAT_ICONS: Record<string, string> = {
 
         <div class="flex items-center justify-center gap-4 mt-4 text-xs font-mono text-hunter-textMuted">
           <div class="flex items-center gap-2">
-            <div class="w-4 h-4 rounded bg-hunter-border/30" />
+            <div class="w-4 h-4 rounded bg-hunter-border/30" aria-hidden="true" />
             <span>No completions</span>
           </div>
           <div class="flex items-center gap-2">
-            <div class="w-4 h-4 rounded bg-hunter-primary/40" />
+            <div class="w-4 h-4 rounded bg-hunter-primary/40" aria-hidden="true" />
             <span>1-2 completions</span>
           </div>
           <div class="flex items-center gap-2">
-            <div class="w-4 h-4 rounded bg-hunter-primary/60" />
+            <div class="w-4 h-4 rounded bg-hunter-primary/60" aria-hidden="true" />
             <span>3+ completions</span>
           </div>
         </div>
@@ -519,7 +566,8 @@ const STAT_ICONS: Record<string, string> = {
             class="flex items-center justify-between p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg hover:border-hunter-primary/50 transition-colors"
           >
             <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg" 
+              <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg"
+                aria-hidden="true"
                 :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[c.habit?.stat as keyof typeof STAT_COLORS] || '#a855f7'}30, ${STAT_COLORS[c.habit?.stat as keyof typeof STAT_COLORS] || '#a855f7'}10)`, color: STAT_COLORS[c.habit?.stat as keyof typeof STAT_COLORS] || '#a855f7' }">
                 {{ STAT_ICONS[c.habit?.stat as keyof typeof STAT_ICONS] || '❓' }}
               </div>
@@ -531,7 +579,7 @@ const STAT_ICONS: Record<string, string> = {
               </div>
             </div>
             <div class="flex items-center gap-2 text-xs font-mono text-hunter-textMuted">
-              <span class="px-2 py-0.5 rounded-full border" :style="{ background: `${getDifficultyColorTemplate(c.habit?.difficulty || 'Normal')}30`, color: getDifficultyColorTemplate(c.habit?.difficulty || 'Normal'), borderColor: getDifficultyColorTemplate(c.habit?.difficulty || 'Normal') }">
+              <span class="px-2 py-0.5 rounded-full border" :style="{ background: `${getDifficultyColorTemplate(c.habit?.difficulty)}30`, color: getDifficultyColorTemplate(c.habit?.difficulty), borderColor: getDifficultyColorTemplate(c.habit?.difficulty) }">
                 {{ c.habit?.difficulty }}
               </span>
               <span class="px-2 py-0.5 rounded-full bg-hunter-bg border border-hunter-border/50">+{{ c.xpGained }} XP</span>
@@ -540,14 +588,44 @@ const STAT_ICONS: Record<string, string> = {
         </div>
       </Card>
     </div>
+
+    <!-- Export Dialog -->
+    <Transition name="modal-fade">
+      <div v-if="showExportModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="closeExportModal" />
+        <div
+          ref="exportDialogRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="analytics-export-title"
+          tabindex="-1"
+          class="relative w-full max-w-2xl max-h-[90vh] bg-hunter-card border border-hunter-border rounded-2xl p-4 sm:p-6 overflow-hidden animate-modal-in"
+        >
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <h2 id="analytics-export-title" class="font-cinzel text-hunter-gold text-xl">Export Analytics</h2>
+            <Button variant="ghost" size="sm" @click="closeExportModal" aria-label="Close export dialog">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </Button>
+          </div>
+          <textarea
+            v-model="exportData"
+            readonly
+            aria-label="Exported analytics JSON"
+            class="w-full h-72 sm:h-96 bg-hunter-bg border border-hunter-border rounded-lg p-4 font-mono text-xs text-hunter-text resize-none"
+          />
+          <div class="flex gap-3 mt-4">
+            <Button variant="primary" class="flex-1" @click="downloadExport" data-autofocus>
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              Download JSON
+            </Button>
+            <Button variant="secondary" class="flex-1" @click="closeExportModal">Close</Button>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
-
-<style scoped>
-.difficulty-badge {
-  --difficulty-color: var(--difficulty-color);
-  background: var(--difficulty-color)30;
-  color: var(--difficulty-color);
-  border-color: var(--difficulty-color);
-}
-</style>

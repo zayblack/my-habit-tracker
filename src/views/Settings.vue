@@ -12,6 +12,7 @@ import { BackupValidationError, createBackup, parseBackup } from '../utils/backu
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
+import { useDialog } from '../composables/useDialog';
 
 const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
@@ -24,6 +25,8 @@ const pwaStore = usePwaStore();
 
 const showResetConfirm = ref(false);
 const showExportModal = ref(false);
+const resetDialogRef = ref<HTMLElement | null>(null);
+const exportDialogRef = ref<HTMLElement | null>(null);
 const exportData = ref('');
 const importError = ref('');
 const importing = ref(false);
@@ -130,6 +133,26 @@ function downloadExport() {
   showExportModal.value = false;
 }
 
+function closeResetConfirm() {
+  showResetConfirm.value = false;
+}
+
+function closeExportModal() {
+  showExportModal.value = false;
+}
+
+useDialog({
+  open: () => showResetConfirm.value,
+  dialogRef: resetDialogRef,
+  onClose: closeResetConfirm,
+});
+
+useDialog({
+  open: () => showExportModal.value,
+  dialogRef: exportDialogRef,
+  onClose: closeExportModal,
+});
+
 async function handleReset() {
   await persistence.clearAll();
   hunterStore.resetHunter();
@@ -209,7 +232,7 @@ async function installPWA() {
               <p class="text-hunter-textMuted text-sm">Download all your hunter data as JSON</p>
             </div>
             <Button variant="secondary" @click="handleExport">
-              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
               Export
@@ -232,7 +255,7 @@ async function installPWA() {
               @change="handleImport"
             />
             <Button variant="secondary" :loading="importing" @click="chooseImportFile">
-              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               Import
@@ -275,14 +298,14 @@ async function installPWA() {
                 v-if="pwaStore.isInstalled"
                 class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-hunter-primary/40 bg-hunter-primary/10 text-hunter-primary font-mono text-xs uppercase tracking-wider min-h-[44px]"
               >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                 </svg>
                 Installed
               </span>
 
               <Button v-else-if="pwaStore.canInstall" variant="primary" @click="installPWA">
-                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
                 </svg>
                 Install
@@ -337,46 +360,66 @@ async function installPWA() {
       </Card>
     </div>
     
-    <!-- Reset Confirmation Modal -->
-    <div v-if="showResetConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4" @click="showResetConfirm = false">
-      <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <div class="relative bg-hunter-card border border-hunter-red/50 rounded-2xl p-6 max-w-md w-full shadow-glow-red" @click.stop>
-        <h3 class="font-cinzel text-hunter-red text-xl mb-2">Confirm Reset</h3>
-        <p class="text-hunter-textMuted mb-6">This will permanently delete all your progress: level, stats, quests, completions, and shadows. This cannot be undone.</p>
-        <div class="flex gap-3">
-          <Button variant="danger" class="flex-1" @click="handleReset">Yes, Reset Everything</Button>
-          <Button variant="secondary" class="flex-1" @click="showResetConfirm = false">Cancel</Button>
+    <!-- Reset Confirmation Dialog -->
+    <Transition name="modal-fade">
+      <div v-if="showResetConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="closeResetConfirm" />
+        <div
+          ref="resetDialogRef"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="reset-dialog-title"
+          aria-describedby="reset-dialog-desc"
+          tabindex="-1"
+          class="relative bg-hunter-card border border-hunter-red/50 rounded-2xl p-6 max-w-md w-full shadow-glow-red animate-modal-in"
+        >
+          <h2 id="reset-dialog-title" class="font-cinzel text-hunter-red text-xl mb-2">Confirm Reset</h2>
+          <p id="reset-dialog-desc" class="text-hunter-textMuted mb-6">This will permanently delete all your progress: level, stats, quests, completions, and shadows. This cannot be undone.</p>
+          <div class="flex gap-3">
+            <Button variant="secondary" class="flex-1" @click="closeResetConfirm" data-autofocus>Cancel</Button>
+            <Button variant="danger" class="flex-1" @click="handleReset">Yes, Reset Everything</Button>
+          </div>
         </div>
       </div>
-    </div>
-    
-    <!-- Export Modal -->
-    <div v-if="showExportModal" class="fixed inset-0 z-50 flex items-center justify-center p-4" @click="showExportModal = false">
-      <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <div class="relative bg-hunter-card border border-hunter-border rounded-2xl p-6 max-w-2xl w-full max-h-[70vh] overflow-hidden" @click.stop>
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="font-cinzel text-hunter-gold text-xl">Export Data</h3>
-          <Button variant="ghost" size="sm" @click="showExportModal = false">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </Button>
-        </div>
-        <textarea
-          v-model="exportData"
-          readonly
-          class="w-full h-96 bg-hunter-bg border border-hunter-border rounded-lg p-4 font-mono text-xs text-hunter-text resize-none"
-        />
-        <div class="flex gap-3 mt-4">
-          <Button variant="primary" class="flex-1" @click="downloadExport">
-            <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            Download JSON
-          </Button>
-          <Button variant="secondary" class="flex-1" @click="showExportModal = false">Close</Button>
+    </Transition>
+
+    <!-- Export Dialog -->
+    <Transition name="modal-fade">
+      <div v-if="showExportModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="closeExportModal" />
+        <div
+          ref="exportDialogRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="export-dialog-title"
+          tabindex="-1"
+          class="relative bg-hunter-card border border-hunter-border rounded-2xl p-4 sm:p-6 max-w-2xl w-full max-h-[90vh] overflow-hidden animate-modal-in"
+        >
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <h2 id="export-dialog-title" class="font-cinzel text-hunter-gold text-xl">Export Data</h2>
+            <Button variant="ghost" size="sm" @click="closeExportModal" aria-label="Close export dialog">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </Button>
+          </div>
+          <textarea
+            v-model="exportData"
+            readonly
+            aria-label="Exported backup JSON"
+            class="w-full h-72 sm:h-96 bg-hunter-bg border border-hunter-border rounded-lg p-4 font-mono text-xs text-hunter-text resize-none"
+          />
+          <div class="flex gap-3 mt-4">
+            <Button variant="primary" class="flex-1" @click="downloadExport" data-autofocus>
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              Download JSON
+            </Button>
+            <Button variant="secondary" class="flex-1" @click="closeExportModal">Close</Button>
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>

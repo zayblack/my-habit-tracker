@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, watch } from 'vue';
-import { RouterView, useRouter } from 'vue-router';
+import { onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
+import { RouterView, useRouter, useRoute } from 'vue-router';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import { useHunterStore } from './stores/hunter';
 import { useHabitsStore } from './stores/habits';
@@ -13,12 +13,12 @@ import { useNotificationsStore } from './stores/notifications';
 import { usePwaStore } from './stores/pwa';
 import { useSFX } from './stores';
 import NotificationContainer from './components/ui/NotificationContainer.vue';
-import ToastContainer from './components/animations/ToastContainer.vue';
 import LevelUpModal from './components/animations/LevelUpModal.vue';
 import PwaUpdateBanner from './components/ui/PwaUpdateBanner.vue';
 import './assets/main.css';
 
 const router = useRouter();
+const route = useRoute();
 const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
@@ -31,6 +31,16 @@ const pwaStore = usePwaStore();
 const sfx = useSFX();
 
 const currentRoute = computed(() => router.currentRoute.value.name);
+
+// Move focus to the page content on navigation so screen readers hear the new page.
+watch(
+  () => route.fullPath,
+  () => {
+    void nextTick(() => {
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    });
+  }
+);
 
 let updateTimer: number | undefined;
 
@@ -185,10 +195,12 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen bg-hunter-bg flex">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
     <!-- Desktop Sidebar (lg+) -->
-    <aside class="hidden lg:block fixed left-0 top-0 bottom-0 w-64 bg-hunter-card/95 backdrop-blur-xl border-r border-hunter-border z-40 flex flex-col">
+    <aside class="hidden lg:flex fixed left-0 top-0 bottom-0 w-64 bg-hunter-card/95 backdrop-blur-xl border-r border-hunter-border z-40 flex-col">
       <div class="p-4 border-b border-hunter-border">
-        <h1 class="font-cinzel text-hunter-gold text-xl tracking-tighter">Hunter System</h1>
+        <p class="font-cinzel text-hunter-gold text-xl tracking-tighter">Hunter System</p>
         <p class="text-hunter-textMuted text-xs font-mono mt-0.5">Solo Leveling Tracker</p>
       </div>
       
@@ -206,8 +218,9 @@ onUnmounted(() => {
                 touch-manipulation
                 focus:outline-none focus:ring-2 focus:ring-hunter-primary/50 focus:ring-offset-2 focus:ring-offset-hunter-bg"
               :data-active="currentRoute === item.route"
+              :aria-current="currentRoute === item.route ? 'page' : undefined"
             >
-              <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
               </svg>
               <span class="font-mono text-sm uppercase tracking-wider">{{ item.name }}</span>
@@ -222,7 +235,7 @@ onUnmounted(() => {
     </aside>
 
     <!-- Mobile Bottom Nav -->
-    <nav class="lg:hidden fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40 fixed-bottom-safe" aria-label="Main navigation">
+    <nav class="mobile-nav lg:hidden fixed bottom-0 left-0 right-0 bg-hunter-card/95 backdrop-blur-xl border-t border-hunter-border z-40" aria-label="Main navigation">
       <div class="px-2 py-2">
         <div class="flex gap-1 overflow-x-auto scroll-snap-x snap-mandatory pb-2 scrollbar-hide" style="scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;">
           <router-link
@@ -238,8 +251,9 @@ onUnmounted(() => {
               touch-manipulation
               focus:outline-none focus:ring-2 focus:ring-hunter-primary/50 focus:ring-offset-2 focus:ring-offset-hunter-bg"
             :data-active="currentRoute === item.route"
+            :aria-current="currentRoute === item.route ? 'page' : undefined"
           >
-            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
             </svg>
             <span class="text-xs font-mono uppercase tracking-wider">{{ item.name }}</span>
@@ -249,7 +263,7 @@ onUnmounted(() => {
     </nav>
 
     <!-- Main Content -->
-    <main class="flex-1 lg:ml-64 min-w-0">
+    <main id="main-content" tabindex="-1" class="flex-1 lg:ml-64 min-w-0">
       <RouterView />
     </main>
     
@@ -257,7 +271,6 @@ onUnmounted(() => {
     <NotificationContainer />
     
     <!-- Animations -->
-    <ToastContainer />
     <LevelUpModal v-model="animationStore.levelUpAnim" />
 
     <!-- PWA update prompt -->

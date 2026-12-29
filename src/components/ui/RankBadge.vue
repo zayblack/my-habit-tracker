@@ -84,7 +84,7 @@ const glowClass = computed(() => {
       textShadow: animated && rank !== 'E' ? `0 0 10px ${rankColors[rank]}` : 'none',
     }"
   >
-    <span :class="iconSizeClasses" :style="{ color: rankColors[rank] }">{{ rankIcons[rank] }}</span>
+    <span :class="iconSizeClasses" aria-hidden="true" :style="{ color: rankColors[rank] }">{{ rankIcons[rank] }}</span>
     <span v-if="showLabel">{{ rankLabels[rank] }}</span>
   </div>
 </template>

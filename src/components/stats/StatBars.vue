@@ -10,9 +10,7 @@ const hunterStore = useHunterStore();
 const stats: StatType[] = ['STR', 'AGI', 'INT', 'VIT', 'SENSE'];
 
 function allocatePoint(stat: StatType) {
-  if (hunterStore.allocateStatPoint(stat)) {
-    // Could add notification here
-  }
+  hunterStore.allocateStatPoint(stat);
 }
 
 const totalAllocated = computed(() => hunterStore.totalStatPoints);
@@ -23,7 +21,7 @@ const totalAllocated = computed(() => hunterStore.totalStatPoints);
     <div class="flex items-center justify-between">
       <h3 class="font-cinzel text-hunter-gold text-lg">Hunter Stats</h3>
       <div v-if="hunterStore.state.statPoints > 0" class="flex items-center gap-2 text-hunter-gold font-mono text-sm animate-pulse">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>{{ hunterStore.state.statPoints }} unallocated point(s)</span>
@@ -48,14 +46,14 @@ const totalAllocated = computed(() => hunterStore.totalStatPoints);
           class="w-full mt-3 text-hunter-gold hover:text-hunter-gold hover:bg-hunter-gold/10"
           @click="allocatePoint(stat)"
         >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
           </svg>
-          Allocate
+          Allocate {{ stat }}
         </Button>
         
         <div v-else class="mt-3 text-center text-hunter-textMuted text-xs font-mono">
-          Max potential reached
+          Level up to earn stat points
         </div>
       </div>
     </div>
@@ -66,7 +64,14 @@ const totalAllocated = computed(() => hunterStore.totalStatPoints);
         <span class="font-cinzel text-hunter-gold">Total Stat Points</span>
         <span class="font-mono text-2xl text-hunter-primary">{{ totalAllocated }}</span>
       </div>
-      <div class="mt-2 h-2 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+      <div
+        class="mt-2 h-2 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+        role="progressbar"
+        aria-label="Total stat points progress"
+        aria-valuemin="0"
+        aria-valuemax="500"
+        :aria-valuenow="Math.min(totalAllocated, 500)"
+      >
         <div
           class="h-full rounded-full bg-gradient-to-r from-hunter-primary via-hunter-gold to-hunter-red transition-all duration-1000"
           :style="{ width: `${Math.min(totalAllocated / 500, 1) * 100}%` }"

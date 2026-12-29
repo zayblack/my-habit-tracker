@@ -79,7 +79,7 @@ async function handleHabitSubmit(habitData: { name: string; description: string;
           <p class="text-hunter-textMuted font-mono text-sm mt-1">Hunter Association - Daily Quest Log</p>
         </div>
         <Button variant="gold" @click="handleNewQuestClick" class="whitespace-nowrap">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
           </svg>
           New Quest
@@ -109,7 +109,7 @@ async function handleHabitSubmit(habitData: { name: string; description: string;
         
         <div v-if="todayQuests.length === 0" class="text-center py-12">
           <Card variant="glow" padding="lg" class="max-w-md mx-auto">
-            <div class="text-6xl mb-4">📜</div>
+            <div class="text-6xl mb-4" aria-hidden="true">📜</div>
             <h3 class="font-cinzel text-hunter-gold text-xl mb-2">No Quests Available</h3>
             <p class="text-hunter-textMuted mb-6">Create your first quest to begin your hunter journey.</p>
             <Button variant="gold" @click="handleNewQuestClick">Create First Quest</Button>

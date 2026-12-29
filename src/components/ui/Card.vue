@@ -5,13 +5,11 @@ interface Props {
   variant?: 'default' | 'glow' | 'gold' | 'red';
   padding?: 'none' | 'sm' | 'md' | 'lg';
   class?: string;
-  hover?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   variant: 'default',
   padding: 'md',
-  hover: false,
 });
 
 const baseClasses = 'bg-hunter-card border border-hunter-border rounded-xl transition-all duration-300';
@@ -37,13 +35,11 @@ const paddingClasses = computed(() => {
     case 'lg': return 'p-6';
   }
 });
-
-const hoverClasses = computed(() => props.hover ? 'hover:scale-[1.02] cursor-pointer' : '');
 </script>
 
 <template>
   <div
-    :class="[baseClasses, variantClasses, paddingClasses, hoverClasses, props.class]"
+    :class="[baseClasses, variantClasses, paddingClasses, props.class]"
   >
     <slot />
   </div>

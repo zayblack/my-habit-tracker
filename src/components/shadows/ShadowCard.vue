@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useShadowsStore } from '../../stores/shadows';
 import RankBadge from '../ui/RankBadge.vue';
 import Card from '../ui/Card.vue';
+import Button from '../ui/Button.vue';
+import { useDialog } from '../../composables/useDialog';
 import type { Shadow, StatType } from '../../types';
 import { STAT_COLORS, STAT_ICONS, STAT_LABELS } from '../../types';
 import { formatDate } from '../../utils/dates';
@@ -18,15 +20,31 @@ const statColor = computed(() => STAT_COLORS[props.shadow.stat as StatType]);
 const statIcon = computed(() => STAT_ICONS[props.shadow.stat as StatType]);
 const statLabel = computed(() => STAT_LABELS[props.shadow.stat as StatType]);
 
-function handleDismiss() {
-  if (confirm(`Dismiss ${props.shadow.habitName} from your Shadow Army?`)) {
-    shadowsStore.dismissShadow(props.shadow.id);
-  }
+const showDismissConfirm = ref(false);
+const dismissDialogRef = ref<HTMLElement | null>(null);
+
+function requestDismiss() {
+  showDismissConfirm.value = true;
+}
+
+function cancelDismiss() {
+  showDismissConfirm.value = false;
+}
+
+function confirmDismiss() {
+  shadowsStore.dismissShadow(props.shadow.id);
+  showDismissConfirm.value = false;
 }
 
 function handleUpgrade() {
   shadowsStore.upgradeShadow(props.shadow.id);
 }
+
+useDialog({
+  open: () => showDismissConfirm.value,
+  dialogRef: dismissDialogRef,
+  onClose: cancelDismiss,
+});
 </script>
 
 <template>
@@ -52,6 +70,7 @@ function handleUpgrade() {
         <!-- Stat icon -->
         <div 
           class="flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center text-3xl"
+          aria-hidden="true"
           :style="{ background: `linear-gradient(135deg, ${statColor}30, ${statColor}10)`, color: statColor }"
         >
           {{ statIcon }}
@@ -59,28 +78,32 @@ function handleUpgrade() {
       </div>
       
       <!-- Stat & Progress -->
-      <div class="flex items-center justify-between gap-4 pt-2 border-t border-hunter-border/30">
+      <div class="flex items-center justify-between gap-4 flex-wrap pt-2 border-t border-hunter-border/30">
         <div class="flex items-center gap-3">
           <span :style="{ color: statColor }" class="font-mono">{{ statLabel }}</span>
           <span class="text-hunter-textMuted font-mono text-xs">{{ shadow.totalCompletions }} completions</span>
         </div>
         
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             @click="handleUpgrade"
-            class="px-3 py-1.5 text-xs font-mono rounded-lg border border-hunter-gold/50 text-hunter-gold hover:bg-hunter-gold/10 transition-all"
+            class="inline-flex items-center gap-1 px-4 py-2.5 min-h-[44px] text-xs font-mono rounded-lg border border-hunter-gold/50 text-hunter-gold hover:bg-hunter-gold/10 transition-all"
+            :aria-label="`Strengthen ${shadow.habitName}`"
           >
-            <svg class="w-3 h-3 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
             Strengthen
           </button>
           
           <button
-            @click="handleDismiss"
-            class="px-3 py-1.5 text-xs font-mono rounded-lg border border-hunter-red/50 text-hunter-red hover:bg-hunter-red/10 transition-all"
+            type="button"
+            @click="requestDismiss"
+            class="inline-flex items-center gap-1 px-4 py-2.5 min-h-[44px] text-xs font-mono rounded-lg border border-hunter-red/50 text-hunter-red hover:bg-hunter-red/10 transition-all"
+            :aria-label="`Release ${shadow.habitName}`"
           >
-            <svg class="w-3 h-3 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
             Release
@@ -89,7 +112,14 @@ function handleUpgrade() {
       </div>
       
       <!-- Level Progress -->
-      <div class="h-1.5 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+      <div
+        class="h-1.5 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+        role="progressbar"
+        :aria-label="`${shadow.habitName} shadow level progress`"
+        aria-valuemin="1"
+        aria-valuemax="10"
+        :aria-valuenow="Math.min(shadow.level, 10)"
+      >
         <div
           class="h-full rounded-full bg-gradient-to-r transition-all duration-1000"
           :style="{
@@ -99,5 +129,31 @@ function handleUpgrade() {
         />
       </div>
     </div>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div v-if="showDismissConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="cancelDismiss" />
+          <div
+            ref="dismissDialogRef"
+            role="alertdialog"
+            aria-modal="true"
+            :aria-labelledby="`dismiss-shadow-title-${shadow.id}`"
+            :aria-describedby="`dismiss-shadow-desc-${shadow.id}`"
+            tabindex="-1"
+            class="relative w-full max-w-md bg-hunter-card border border-hunter-red/50 rounded-2xl p-6 shadow-glow-red animate-modal-in"
+          >
+            <h2 :id="`dismiss-shadow-title-${shadow.id}`" class="font-cinzel text-hunter-red text-xl mb-2">Release Shadow</h2>
+            <p :id="`dismiss-shadow-desc-${shadow.id}`" class="text-hunter-textMuted mb-6">
+              Release <span class="font-mono text-hunter-text">{{ shadow.habitName }}</span> from your Shadow Army? Its bonus and level will be lost.
+            </p>
+            <div class="flex gap-3">
+              <Button variant="secondary" class="flex-1" @click="cancelDismiss" data-autofocus>Cancel</Button>
+              <Button variant="danger" class="flex-1" @click="confirmDismiss">Release</Button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </Card>
 </template>

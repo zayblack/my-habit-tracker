@@ -50,7 +50,7 @@ const color = computed(() => DIFFICULTY_COLORS[props.difficulty]);
       color: color,
     }"
   >
-    <span :style="{ color }">{{ difficultyIcons[difficulty] }}</span>
+    <span aria-hidden="true" :style="{ color }">{{ difficultyIcons[difficulty] }}</span>
     <span>{{ difficultyLabels[difficulty] }}</span>
     <span v-if="showXp && xp" class="font-cinzel text-hunter-gold" :style="{ color: '#ffd700' }">+{{ xp }} XP</span>
   </div>

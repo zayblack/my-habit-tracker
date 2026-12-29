@@ -12,6 +12,7 @@ import CompletedGateCard from '../components/gates/CompletedGateCard.vue';
 import ObjectiveRow from '../components/gates/ObjectiveRow.vue';
 import type { Gate, GateType, GateReward } from '../types';
 import { getTypeIcon } from '../types/gates';
+import { useDialog } from '../composables/useDialog';
 
 const gatesStore = useGatesStore();
 const hunterStore = useHunterStore();
@@ -20,6 +21,7 @@ const persistence = usePersistence();
 
 const selectedType = ref<'All' | GateType>('All');
 const showGateDetail = ref<Gate | null>(null);
+const dialogRef = ref<HTMLElement | null>(null);
 
 const types: ('All' | GateType)[] = ['All', 'daily', 'weekly', 'special', 'boss'];
 
@@ -80,6 +82,12 @@ function claimRewards(gate: Gate) {
   closeGateDetail();
 }
 
+useDialog({
+  open: () => showGateDetail.value !== null,
+  dialogRef,
+  onClose: closeGateDetail,
+});
+
 function formatTimeRemaining(ms: number): string {
   if (ms <= 0) return 'Expired';
   const hours = Math.floor(ms / 3600000);
@@ -124,7 +132,7 @@ function getRewardIcon(type: GateReward['type']): string {
         </div>
         <div class="flex items-center gap-4">
           <div class="flex items-center gap-2 bg-hunter-bg border border-hunter-border rounded-xl px-4 py-2">
-            <span class="text-2xl">🔑</span>
+            <span class="text-2xl" aria-hidden="true">🔑</span>
             <div>
               <p class="font-cinzel text-hunter-gold text-lg">{{ gatesStore.totalGateKeys }}</p>
               <p class="text-hunter-textMuted text-xs font-mono">Gate Keys</p>
@@ -140,14 +148,16 @@ function getRewardIcon(type: GateReward['type']): string {
           <button
             v-for="type in types"
             :key="type"
+            type="button"
             @click="selectType(type)"
-            class="px-4 py-2 text-sm font-mono rounded-xl transition-all duration-200"
+            :aria-pressed="selectedType === type"
+            class="px-4 py-2.5 min-h-[44px] text-sm font-mono rounded-xl transition-all duration-200"
             :class="selectedType === type
               ? 'bg-hunter-primary/20 text-hunter-primary border border-hunter-primary shadow-glow-gold'
               : 'text-hunter-textMuted hover:text-hunter-text hover:bg-hunter-border/50 border border-hunter-border/50'"
           >
             <span class="flex items-center gap-1.5">
-              <span>{{ type === 'All' ? '🚪' : getTypeIcon(type) }}</span>
+              <span aria-hidden="true">{{ type === 'All' ? '🚪' : getTypeIcon(type) }}</span>
               <span>{{ type === 'All' ? 'All' : type.charAt(0).toUpperCase() + type.slice(1) }}</span>
             </span>
           </button>
@@ -157,7 +167,7 @@ function getRewardIcon(type: GateReward['type']): string {
       <!-- Active Gates -->
       <div v-if="filteredGates.length === 0" class="text-center py-12">
         <Card variant="glow" padding="lg" class="max-w-md mx-auto">
-          <div class="text-6xl mb-4">{{ currentTypeIcon }}</div>
+          <div class="text-6xl mb-4" aria-hidden="true">{{ currentTypeIcon }}</div>
           <p class="text-hunter-textMuted mb-6">
             Gates spawn daily and weekly. Check back tomorrow for new gates!
           </p>
@@ -197,27 +207,34 @@ function getRewardIcon(type: GateReward['type']): string {
 
     <!-- Gate Detail Modal -->
     <Transition name="modal-fade">
-      <div v-if="showGateDetail" class="fixed inset-0 z-50 flex items-center justify-center p-4" @click="closeGateDetail">
-        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-        <div class="relative w-full max-w-2xl bg-hunter-card border border-hunter-border rounded-2xl shadow-2xl overflow-hidden animate-modal-in" @click.stop>
-          <div class="flex items-center justify-between px-6 py-4 border-b border-hunter-border">
-            <div class="flex items-center gap-3">
-              <div class="w-12 h-12 rounded-xl flex items-center justify-center text-3xl" :style="{ background: `linear-gradient(135deg, ${showGateDetail.color}30, ${showGateDetail.color}10)`, color: showGateDetail.color }">
+      <div v-if="showGateDetail" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="closeGateDetail" />
+        <div
+          ref="dialogRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gate-detail-title"
+          tabindex="-1"
+          class="relative w-full max-w-2xl max-h-[90vh] overflow-hidden bg-hunter-card border border-hunter-border rounded-2xl shadow-2xl animate-modal-in"
+        >
+          <div class="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-hunter-border">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-12 h-12 flex-shrink-0 rounded-xl flex items-center justify-center text-3xl" aria-hidden="true" :style="{ background: `linear-gradient(135deg, ${showGateDetail.color}30, ${showGateDetail.color}10)`, color: showGateDetail.color }">
                 {{ showGateDetail.icon }}
               </div>
-              <div>
-                <h3 class="font-cinzel text-hunter-text text-xl">{{ showGateDetail.name }}</h3>
+              <div class="min-w-0">
+                <h3 id="gate-detail-title" class="font-cinzel text-hunter-text text-xl truncate">{{ showGateDetail.name }}</h3>
                 <p class="text-hunter-textMuted text-sm">{{ showGateDetail.type === 'boss' ? 'BOSS GATE' : showGateDetail.type.charAt(0).toUpperCase() + showGateDetail.type.slice(1) }} • {{ showGateDetail.difficulty }}</p>
               </div>
             </div>
-            <Button variant="ghost" size="sm" @click="closeGateDetail" class="text-hunter-textMuted hover:text-hunter-text">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <Button variant="ghost" size="sm" @click="closeGateDetail" class="text-hunter-textMuted hover:text-hunter-text flex-shrink-0" aria-label="Close gate details">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </Button>
           </div>
 
-          <div class="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+          <div class="p-4 sm:p-6 space-y-6 max-h-[70vh] overflow-y-auto">
             <div class="text-hunter-textMuted leading-relaxed">{{ showGateDetail.description }}</div>
 
             <!-- Requirements -->
@@ -225,15 +242,15 @@ function getRewardIcon(type: GateReward['type']): string {
               <h4 class="font-cinzel text-hunter-gold text-sm mb-3 uppercase tracking-wider">Requirements</h4>
               <div class="space-y-2 text-sm">
                 <div v-if="showGateDetail.requirements.minLevel" class="flex items-center gap-2">
-                  <span class="w-5 h-5 rounded-full bg-hunter-primary/20 flex items-center justify-center text-hunter-primary text-xs">◆</span>
+                  <span class="w-5 h-5 rounded-full bg-hunter-primary/20 flex items-center justify-center text-hunter-primary text-xs" aria-hidden="true">◆</span>
                   <span>Level {{ showGateDetail.requirements.minLevel }}+</span>
                 </div>
                 <div v-if="showGateDetail.requirements.minRank" class="flex items-center gap-2">
-                  <span class="w-5 h-5 rounded-full bg-hunter-gold/20 flex items-center justify-center text-hunter-gold text-xs">★</span>
+                  <span class="w-5 h-5 rounded-full bg-hunter-gold/20 flex items-center justify-center text-hunter-gold text-xs" aria-hidden="true">★</span>
                   <span>{{ showGateDetail.requirements.minRank }}-Rank or higher</span>
                 </div>
                 <div v-if="showGateDetail.requirements.requiredStats" class="flex items-center gap-2">
-                  <span class="w-5 h-5 rounded-full bg-hunter-primary/20 flex items-center justify-center text-hunter-primary text-xs">📊</span>
+                  <span class="w-5 h-5 rounded-full bg-hunter-primary/20 flex items-center justify-center text-hunter-primary text-xs" aria-hidden="true">📊</span>
                   <span v-for="(val, stat) in showGateDetail.requirements.requiredStats" :key="stat" class="px-2 py-0.5 text-xs font-mono rounded bg-hunter-bg border border-hunter-border/50">
                     {{ stat }}: {{ val }}
                   </span>
@@ -262,7 +279,7 @@ function getRewardIcon(type: GateReward['type']): string {
                   :key="reward.type"
                   class="px-3 py-2 bg-hunter-bg border border-hunter-border/50 rounded-lg flex items-center gap-2"
                 >
-                  <span class="text-lg">{{ getRewardIcon(reward.type) }}</span>
+                  <span class="text-lg" aria-hidden="true">{{ getRewardIcon(reward.type) }}</span>
                   <span class="font-mono text-sm">{{ reward.description }}</span>
                 </div>
               </div>
@@ -271,7 +288,7 @@ function getRewardIcon(type: GateReward['type']): string {
             <!-- Time Remaining -->
             <div class="flex items-center justify-between p-4 bg-hunter-bg border border-hunter-border rounded-xl">
               <div class="flex items-center gap-2">
-                <span class="text-2xl">⏳</span>
+                <span class="text-2xl" aria-hidden="true">⏳</span>
                 <div>
                   <p class="font-cinzel text-hunter-gold text-sm">Time Remaining</p>
                   <p class="font-mono text-hunter-text">{{ formatTimeRemaining(showGateDetail.expiresAt - Date.now()) }}</p>
@@ -288,7 +305,7 @@ function getRewardIcon(type: GateReward['type']): string {
                 class="flex-1"
                 @click="enterGate(showGateDetail)"
               >
-                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 12H12a9.001 9.001 0 00-9-8.945M12 12a9 9 0 000 18 9 9 0 000-18z" />
                 </svg>
                 Enter Gate
@@ -299,7 +316,7 @@ function getRewardIcon(type: GateReward['type']): string {
                 class="flex-1"
                 @click="claimRewards(showGateDetail)"
               >
-                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" />
                 </svg>
                 Claim Rewards
@@ -310,7 +327,7 @@ function getRewardIcon(type: GateReward['type']): string {
                 class="flex-1"
                 disabled
               >
-                <svg class="w-5 h-5 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                <svg class="w-5 h-5 mr-2" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
                   <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
                 </svg>
                 Claimed

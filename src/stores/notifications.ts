@@ -6,8 +6,6 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const notifications = ref<SystemNotification[]>([]);
   let notificationCounter = 0;
 
-  const NOTIFICATION_DURATION = 4000;
-
   const templates = {
     quest_complete: (habitName: string, xp: number, stat: string) => ({
       type: 'quest_complete' as const,
@@ -70,14 +68,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     };
     
     notifications.value.unshift(notification);
-    
-    setTimeout(() => {
-      const index = notifications.value.findIndex(n => n.id === notification.id);
-      if (index !== -1) {
-        notifications.value.splice(index, 1);
-      }
-    }, NOTIFICATION_DURATION);
-    
+
+    // Auto-dismissal is handled by the Toast component (pauses on hover/focus).
     if (notifications.value.length > 50) {
       notifications.value = notifications.value.slice(0, 50);
     }

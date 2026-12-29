@@ -77,7 +77,7 @@ function extractAll() {
             <p class="text-hunter-textMuted font-mono text-sm">{{ extractableHabits.length }} quest(s) have reached 7+ day streaks</p>
           </div>
           <Button variant="danger" size="lg" @click="extractAll">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             Extract All ({{ extractableHabits.length }})
@@ -90,7 +90,7 @@ function extractAll() {
             :key="habit.id"
             class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-xl flex items-center gap-3"
           >
-            <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[habit.stat]}30, ${STAT_COLORS[habit.stat]}10)`, color: STAT_COLORS[habit.stat] }">
+            <div class="w-10 h-10 rounded-lg flex items-center justify-center text-lg" aria-hidden="true" :style="{ background: `linear-gradient(135deg, ${STAT_COLORS[habit.stat]}30, ${STAT_COLORS[habit.stat]}10)`, color: STAT_COLORS[habit.stat] }">
               {{ STAT_ICONS[habit.stat] }}
             </div>
             <div class="flex-1 min-w-0">

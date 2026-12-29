@@ -28,33 +28,40 @@ const icon = computed((): string => {
 </script>
 
 <template>
-  <div class="flex items-center gap-3 p-3 bg-hunter-bg border border-hunter-border/50 rounded-xl" :class="compact ? 'p-2' : ''">
-    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0" style="background: linear-gradient(135deg, #a855f730, #a855f710); color: #a855f7;">
+  <div class="flex items-center gap-3 bg-hunter-bg border border-hunter-border/50 rounded-xl" :class="compact ? 'p-2' : 'p-3'">
+    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0" aria-hidden="true" style="background: linear-gradient(135deg, #a855f730, #a855f710); color: #a855f7;">
       {{ icon }}
     </div>
-    
+
     <div class="flex-1 min-w-0">
-      <div class="flex items-center justify-between mb-1">
+      <div class="flex items-center justify-between gap-2 mb-1">
         <p class="font-cinzel text-hunter-text text-sm truncate">{{ objective.description }}</p>
-        <span class="text-xs font-mono" :class="isComplete ? 'text-hunter-gold' : 'text-hunter-textMuted'">
+        <span class="text-xs font-mono whitespace-nowrap" :class="isComplete ? 'text-hunter-gold' : 'text-hunter-textMuted'">
           {{ objective.current }} / {{ objective.target }}
         </span>
       </div>
-      
-      <div class="h-1.5 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+
+      <div
+        class="h-1.5 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+        role="progressbar"
+        :aria-label="objective.description"
+        aria-valuemin="0"
+        :aria-valuemax="objective.target"
+        :aria-valuenow="Math.min(objective.current, objective.target)"
+      >
         <div
           class="h-full rounded-full transition-all duration-500 ease-out"
           :style="{
             width: `${progressPercent}%`,
-            background: isComplete 
-              ? 'linear-gradient(90deg, #ffd700, #fff000)' 
+            background: isComplete
+              ? 'linear-gradient(90deg, #ffd700, #fff000)'
               : 'linear-gradient(90deg, #a855f7, #a855f7dd)',
           }"
         />
       </div>
-      
+
       <div v-if="isComplete" class="flex items-center gap-1 text-hunter-gold text-xs font-mono">
-        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
+        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
           <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
         </svg>
         <span>Complete</span>

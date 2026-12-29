@@ -36,7 +36,14 @@ const isMaxRank = computed(() => hunterStore.state.rank === 'S');
           {{ hunterStore.formattedXp }} / {{ hunterStore.formattedNextLevelXp }}
         </span>
       </div>
-      <div class="relative h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+      <div
+        class="relative h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+        role="progressbar"
+        aria-label="XP progress to next level"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="Math.round(hunterStore.xpProgress * 100)"
+      >
         <div
           class="absolute top-0 left-0 h-full rounded-full bg-gradient-to-r from-hunter-primary to-hunter-primaryGlow transition-all duration-1000 ease-out shadow-glow-blue"
           :style="{ width: `${hunterStore.xpProgress * 100}%` }"
@@ -52,7 +59,14 @@ const isMaxRank = computed(() => hunterStore.state.rank === 'S');
           {{ hunterStore.rankProgress.current.toLocaleString() }} / {{ hunterStore.rankProgress.next.toLocaleString() }}
         </span>
       </div>
-      <div class="relative h-2 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden">
+      <div
+        class="relative h-2 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
+        role="progressbar"
+        :aria-label="`Progress to ${nextRank}-Rank`"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="Math.round(hunterStore.rankProgress.progress * 100)"
+      >
         <div
           class="absolute top-0 left-0 h-full rounded-full bg-gradient-to-r from-hunter-gold to-hunter-goldGlow transition-all duration-1000 ease-out shadow-glow-gold"
           :style="{ width: `${hunterStore.rankProgress.progress * 100}%` }"

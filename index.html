@@ -5,7 +5,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0a0f1a" />
     <meta name="description" content="A Solo Leveling themed habit tracker - Level up your life like a hunter" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,17 +14,22 @@
     <meta name="apple-mobile-web-app-title" content="SL Habits" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Solo Leveling Habit Tracker</title>
-    
+
     <!-- Preconnect to Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    
+
     <!-- PWA Meta Tags -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="application-name" content="Solo Leveling Habits" />
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <p style="padding: 1.5rem; color: #e2e8f0; background: #0a0f1a; font-family: monospace">
+        Solo Leveling Habit Tracker needs JavaScript enabled to run.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -48,7 +48,7 @@ const statIcon = computed(() => STAT_ICONS[props.stat]);
   <div class="w-full">
     <div v-if="showLabel" class="flex items-center justify-between mb-1.5">
       <div class="flex items-center gap-2">
-        <span class="text-lg">{{ statIcon }}</span>
+        <span class="text-lg" aria-hidden="true">{{ statIcon }}</span>
         <span class="font-cinzel text-hunter-gold uppercase tracking-wider" :class="labelSizeClasses">{{ statLabel }}</span>
       </div>
       <span v-if="showValue" class="font-mono text-hunter-text" :class="labelSizeClasses">{{ value }} / {{ max }}</span>
@@ -57,6 +57,11 @@ const statIcon = computed(() => STAT_ICONS[props.stat]);
     <div 
       class="relative bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
       :class="sizeClasses"
+      role="progressbar"
+      :aria-label="`${statLabel} progress`"
+      aria-valuemin="0"
+      :aria-valuemax="max"
+      :aria-valuenow="Math.min(Math.max(value, 0), max)"
     >
       <div
         v-if="animated"

@@ -13,13 +13,15 @@ function remove(id: string) {
 </script>
 
 <template>
-  <div class="fixed bottom-20 right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none max-w-sm w-full">
+  <div
+    class="toast-viewport fixed right-3 left-3 sm:left-auto sm:right-4 z-50 flex flex-col-reverse gap-3 pointer-events-none sm:w-full sm:max-w-sm"
+    aria-label="Notifications"
+  >
     <Toast
       v-for="notification in notifications"
       :key="notification.id"
       :notification="notification"
       @close="remove"
-      class="pointer-events-auto"
     />
   </div>
 </template>

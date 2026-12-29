@@ -13,15 +13,21 @@
   --color-hunter-red: #dc143c;
   --color-hunter-redGlow: #ff4444;
   --color-hunter-text: #e2e8f0;
-  --color-hunter-textMuted: #64748b;
-  
+  /* Slate-400 keeps muted text at WCAG AA contrast on bg/card surfaces. */
+  --color-hunter-textMuted: #94a3b8;
+
   --font-cinzel: 'Cinzel', serif;
   --font-mono: 'JetBrains Mono', monospace;
-  
+
   --shadow-glow-blue: 0 0 20px rgba(0, 212, 255, 0.4), 0 0 40px rgba(0, 212, 255, 0.2);
   --shadow-glow-gold: 0 0 20px rgba(255, 215, 0, 0.4), 0 0 40px rgba(255, 215, 0, 0.2);
   --shadow-glow-red: 0 0 20px rgba(220, 20, 60, 0.4), 0 0 40px rgba(220, 20, 60, 0.2);
   --shadow-inner-glow: inset 0 0 20px rgba(0, 212, 255, 0.1);
+}
+
+:root {
+  /* Height of the two-row mobile navigation bar (without the safe-area inset). */
+  --mobile-nav-height: 7.5rem;
 }
 
 @layer base {
@@ -29,160 +35,161 @@
     border-color: var(--color-hunter-border);
     touch-action: manipulation;
   }
-  
+
   html {
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
-  
+
   body {
+    min-height: 100vh;
     background-color: var(--color-hunter-bg);
     color: var(--color-hunter-text);
     font-family: var(--font-mono);
-    -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
   }
-  
+
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-cinzel);
   }
-  
+
   ::selection {
     background-color: var(--color-hunter-primary);
     background-color: color-mix(in srgb, var(--color-hunter-primary) 30%, transparent);
     color: var(--color-hunter-text);
   }
-  
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
-  
+
   ::-webkit-scrollbar-track {
     background-color: var(--color-hunter-bg);
   }
-  
+
   ::-webkit-scrollbar-thumb {
     background-color: var(--color-hunter-border);
     border-radius: 9999px;
   }
-  
+
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--color-hunter-textMuted);
   }
 }
 
 @layer components {
-  .font-cinzel {
-    font-family: var(--font-cinzel);
-  }
-  
-  .font-mono {
-    font-family: var(--font-mono);
-  }
-  
-  .text-balance {
-    text-wrap: balance;
-  }
-  
   .animate-in {
     animation: animateIn 0.3s ease-out forwards;
   }
-  
-  @keyframes animateIn {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+
+  .animate-modal-in {
+    animation: modalIn 0.2s ease-out forwards;
   }
-  
-  .stagger-in > * {
-    opacity: 0;
-    animation: animateIn 0.3s ease-out forwards;
-  }
-  
-  .stagger-in > *:nth-child(1) { animation-delay: 0ms; }
-  .stagger-in > *:nth-child(2) { animation-delay: 50ms; }
-  .stagger-in > *:nth-child(3) { animation-delay: 100ms; }
-  .stagger-in > *:nth-child(4) { animation-delay: 150ms; }
-  .stagger-in > *:nth-child(5) { animation-delay: 200ms; }
-  .stagger-in > *:nth-child(6) { animation-delay: 250ms; }
-  .stagger-in > *:nth-child(7) { animation-delay: 300ms; }
-  .stagger-in > *:nth-child(8) { animation-delay: 350ms; }
 }
 
 @layer utilities {
   .text-glow-blue {
     text-shadow: 0 0 10px rgba(0, 212, 255, 0.8), 0 0 20px rgba(0, 212, 255, 0.4);
   }
-  
+
   .text-glow-gold {
     text-shadow: 0 0 10px rgba(255, 215, 0, 0.8), 0 0 20px rgba(255, 215, 0, 0.4);
   }
-  
+
   .text-glow-red {
     text-shadow: 0 0 10px rgba(220, 20, 60, 0.8), 0 0 20px rgba(220, 20, 60, 0.4);
   }
-  
+
   .bg-grid-pattern {
-    background-image: 
+    background-image:
       linear-gradient(rgba(0, 212, 255, 0.03) 1px, transparent 1px),
       linear-gradient(90deg, rgba(0, 212, 255, 0.03) 1px, transparent 1px);
     background-size: 60px 60px;
   }
-  
+
   .bg-radial-glow {
     background: radial-gradient(ellipse at center, rgba(0, 212, 255, 0.1) 0%, transparent 70%);
   }
 }
 
-/* PWA specific styles */
-@media (display-mode: standalone) {
-  body {
-    padding-bottom: 0;
-  }
-  
-  nav {
-    position: fixed;
-    bottom: 0;
-    bottom: env(safe-area-inset-bottom);
-  }
-  
-  main {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-  }
-}
+/* ========== ACCESSIBILITY ========== */
 
-/* General safe area support for all mobile browsers */
-@supports (padding-bottom: env(safe-area-inset-bottom)) {
-  .pb-safe {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-  }
-  
-  .fixed-bottom-safe {
-    bottom: env(safe-area-inset-bottom);
-  }
-}
-
-/* Focus visible for accessibility */
+/* Keyboard focus indicator. Tailwind ring utilities still apply on top of this. */
 :focus-visible {
-  outline: none;
-  ring-width: 2px;
-  ring-color: var(--color-hunter-primary);
-  ring-offset-width: 2px;
-  ring-offset-color: var(--color-hunter-bg);
+  outline: 2px solid var(--color-hunter-primary);
+  outline-offset: 2px;
 }
+
+/* Programmatic focus target (skip link / route content) should not draw a box. */
+main:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background-color: var(--color-hunter-gold);
+  color: var(--color-hunter-bg);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-glow-gold);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--color-hunter-text);
+  outline-offset: 2px;
+}
+
+/* ========== LAYOUT / SAFE AREAS ========== */
+
+/* Mobile bottom navigation extends its background behind the home indicator. */
+.mobile-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Keeps scrollable view content clear of the fixed mobile navigation bar. */
+.pb-safe {
+  padding-bottom: calc(var(--mobile-nav-height) + 1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Toast stack sits above the mobile navigation bar on small screens. */
+.toast-viewport {
+  bottom: calc(var(--mobile-nav-height) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .pb-safe {
+    padding-bottom: 1.5rem;
+  }
+
+  .toast-viewport {
+    bottom: 1.5rem;
+  }
+}
+
+/* ========== BROWSER COMPATIBILITY ========== */
 
 /* Hide scrollbar but keep scroll functionality - cross-browser */
 .scrollbar-hide {
-  -ms-overflow-style: none;  /* IE/Edge */
-  scrollbar-width: none;     /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 .scrollbar-hide::-webkit-scrollbar {
-  display: none;             /* Chrome/Safari/Opera/Edge */
+  display: none;
 }
 
 /* Cross-browser backdrop-filter support */
@@ -191,38 +198,89 @@
   -webkit-backdrop-filter: blur(24px);
 }
 
-/* Ensure buttons/links are clickable across browsers */
+/* Ensure buttons/links respond instantly on touch devices */
 button, a, [role="button"], input[type="button"], input[type="submit"], input[type="reset"], select {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Prevent text selection on UI elements */
+/* Prevent accidental text selection on UI chrome */
 nav, button, .button, [class*="Button"] {
   -webkit-user-select: none;
   -moz-user-select: none;
-  -ms-user-select: none;
   user-select: none;
 }
 
-/* Fix for Opera GX / Chromium-based browsers - ensure pointer events work */
-* {
-  -webkit-tap-highlight-color: transparent;
+/* ========== MOTION ========== */
+
+/* Only the animations still used by components are kept here. */
+@keyframes animateIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-/* Ensure fixed positioning works in all browsers */
-.fixed {
-  position: fixed;
+@keyframes modalIn {
+  from {
+    transform: scale(0.95) translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
 }
 
-/* Improve font rendering across browsers */
-html {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 20px rgba(0, 212, 255, 0.4); }
+  50% { box-shadow: 0 0 40px rgba(0, 212, 255, 0.8), 0 0 60px rgba(0, 212, 255, 0.4); }
 }
 
-/* Reduced motion */
+.animate-pulse-glow {
+  animation: pulseGlow 2s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes levelUpBurst {
+  0% { transform: scale(0.5); opacity: 0; }
+  30% { transform: scale(1.2); opacity: 1; }
+  50% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-levelup {
+  animation: levelUpBurst 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes pulseGentle {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+.animate-pulse-gentle {
+  animation: pulseGentle 2s ease-in-out infinite;
+}
+
+/* Shared overlay transition used by dialogs across views. */
+.modal-fade-enter-active,
+.modal-fade-leave-active {
+  transition: opacity 0.2s ease-out;
+}
+.modal-fade-enter-from,
+.modal-fade-leave-to {
+  opacity: 0;
+}
+
+/* Respect the user's reduced-motion preference. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -234,201 +292,16 @@ html {
 
 /* Print styles */
 @media print {
-  nav, .fixed, button {
+  nav, .fixed, button, .skip-link {
     display: none !important;
   }
-  
-  main {
-    padding-bottom: 0;
+
+  .pb-safe {
+    padding-bottom: 0 !important;
   }
-  
+
   body {
     background-color: white;
     color: black;
   }
-}
-
-/* Animations */
-@keyframes pulseGlow {
-  0%, 100% { box-shadow: 0 0 20px rgba(0, 212, 255, 0.4); }
-  50% { box-shadow: 0 0 40px rgba(0, 212, 255, 0.8), 0 0 60px rgba(0, 212, 255, 0.4); }
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
-}
-
-@keyframes levelUp {
-  0% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-@keyframes xpGain {
-  0% { transform: translateY(0) scale(1); opacity: 1; }
-  100% { transform: translateY(-20px) scale(1.1); opacity: 0; }
-}
-
-.animate-pulse-glow {
-  animation: pulseGlow 2s ease-in-out infinite;
-}
-
-.animate-float {
-  animation: float 3s ease-in-out infinite;
-}
-
-.animate-level-up {
-  animation: levelUp 1s ease-out;
-}
-
-.animate-xp-gain {
-  animation: xpGain 0.5s ease-out;
-}
-
-/* Shadow glow classes */
-.shadow-glow-green { box-shadow: 0 0 15px rgba(34, 197, 94, 0.4), 0 0 30px rgba(34, 197, 94, 0.2); }
-.shadow-glow-blue { box-shadow: 0 0 15px rgba(0, 212, 255, 0.4), 0 0 30px rgba(0, 212, 255, 0.2); }
-.shadow-glow-purple { box-shadow: 0 0 15px rgba(168, 85, 247, 0.4), 0 0 30px rgba(168, 85, 247, 0.2); }
-.shadow-glow-gold { box-shadow: 0 0 15px rgba(255, 215, 0, 0.4), 0 0 30px rgba(255, 215, 0, 0.2); }
-.shadow-glow-red { box-shadow: 0 0 15px rgba(220, 20, 60, 0.4), 0 0 30px rgba(220, 20, 60, 0.2); }
-
-/* ========== ANIMATION KEYFRAMES ========== */
-@keyframes levelUpBurst {
-  0% { transform: scale(0.5); opacity: 0; }
-  30% { transform: scale(1.2); opacity: 1; }
-  50% { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-@keyframes rankUpGlow {
-  0% { box-shadow: 0 0 20px rgba(255, 215, 0, 0.5); }
-  50% { box-shadow: 0 0 60px rgba(255, 215, 0, 1), 0 0 100px rgba(255, 215, 0, 0.5); }
-  100% { box-shadow: 0 0 40px rgba(255, 215, 0, 0.7); }
-}
-
-@keyframes xpFly {
-  0% { transform: translateY(0) scale(1); opacity: 1; }
-  50% { transform: translateY(-100px) scale(1.5); opacity: 1; }
-  100% { transform: translateY(-200px) scale(0.5); opacity: 0; }
-}
-
-@keyframes slideInUp {
-  from { transform: translateY(100px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-@keyframes slideInDown {
-  from { transform: translateY(-100px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-
-@keyframes pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-}
-
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-10px); }
-  75% { transform: translateX(10px); }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
-}
-
-@keyframes xpFly {
-  0% { transform: translateY(0) scale(1); opacity: 1; }
-  50% { transform: translateY(-100px) scale(1.5); opacity: 1; }
-  100% { transform: translateY(-200px) scale(0.5); opacity: 0; }
-}
-
-@keyframes questComplete {
-  0% { transform: translateY(0) scale(1); opacity: 1; }
-  50% { transform: translateY(-50px) scale(1.2); opacity: 1; }
-  100% { transform: translateY(-100px) scale(0.8); opacity: 0; }
-}
-
-/* ========== ANIMATION CLASSES ========== */
-.animate-levelup {
-  animation: levelUpBurst 0.8s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.animate-rankup {
-  animation: rankUpGlow 1.5s ease-in-out infinite;
-}
-
-.animate-xpfly {
-  animation: xpFly 1.5s ease-out forwards;
-}
-
-.animate-slide-up {
-  animation: slideInUp 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.animate-slide-down {
-  animation: slideInDown 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.animate-pulse-gentle {
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.animate-shake {
-  animation: shake 0.5s ease-in-out;
-}
-
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-.animate-float {
-  animation: float 3s ease-in-out infinite;
-}
-
-.quest-complete {
-  animation: xpFly 1.5s ease-out forwards;
-}
-
-.level-up-overlay {
-  animation: levelUpBurst 0.8s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rank-up-badge {
-  animation: rankUpGlow 1.5s ease-in-out infinite;
-}
-
-.toast-enter {
-  animation: slideInDown 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.toast-leave {
-  animation: slideInUp 0.3s cubic-bezier(0.4, 0, 0.2, 1) reverse;
-}
-
-.stat-bar-fill {
-  transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.xp-counter {
-  transition: all 0.5s ease-out;
-}
-
-.quest-complete {
-  animation: xpFly 1.5s ease-out forwards;
-}
-
-.level-up-overlay {
-  animation: levelUpBurst 0.8s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.rank-up-badge {
-  animation: rankUpGlow 1.5s ease-in-out infinite;
 }

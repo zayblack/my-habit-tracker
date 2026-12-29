@@ -67,12 +67,18 @@ function handleComplete() {
     if (levelResult.leveledUp) {
       notificationsStore.levelUp(hunterStore.state.level);
       sfx.play.levelUp();
-      animationStore.triggerLevelUp(hunterStore.state.level, levelResult.statPoints, hunterStore.state.rank);
     }
     if (levelResult.rankUp) {
       notificationsStore.rankUp(hunterStore.state.rank);
       sfx.play.rankUp();
-      animationStore.triggerLevelUp(hunterStore.state.level, levelResult.statPoints, hunterStore.state.rank);
+    }
+    if (levelResult.leveledUp || levelResult.rankUp) {
+      // Only show the "rank up" variant when the rank actually changed
+      animationStore.triggerLevelUp(
+        hunterStore.state.level,
+        levelResult.statPoints,
+        levelResult.rankUp ? hunterStore.state.rank : undefined
+      );
     }
     
     // Check for shadow extraction
@@ -115,12 +121,12 @@ function handleUncomplete() {
   <Card 
     variant="glow" 
     padding="md" 
-    hover 
     :class="cardClass"
   >
     <!-- Background glow effect -->
-    <div 
+    <div
       class="absolute inset-0 opacity-5 transition-opacity duration-300 group-hover:opacity-10"
+      aria-hidden="true"
       :style="{ background: `linear-gradient(135deg, ${statColor}20, transparent)` }"
     />
     
@@ -143,6 +149,7 @@ function handleUncomplete() {
         <!-- Stat icon -->
         <div 
           class="flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center text-2xl"
+          aria-hidden="true"
           :style="{ background: `linear-gradient(135deg, ${statColor}30, ${statColor}10)`, color: statColor }"
         >
           {{ statIcon }}
@@ -153,7 +160,7 @@ function handleUncomplete() {
       <div class="flex items-center justify-between gap-4 pt-2 border-t border-hunter-border/30">
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-1.5 text-hunter-gold">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
             </svg>
             <span class="font-mono font-bold">{{ displayStreak }}</span>
@@ -161,7 +168,7 @@ function handleUncomplete() {
           </div>
           
           <div class="flex items-center gap-1.5 text-hunter-primary">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
             </svg>
             <span class="font-mono font-bold">+{{ displayXpReward }} XP</span>
@@ -175,12 +182,13 @@ function handleUncomplete() {
             variant="primary"
             @click="completedToday ? handleUncomplete() : handleComplete()"
             :class="completedToday ? 'animate-xp-gain' : ''"
+            :aria-label="completedToday ? `Undo completing ${habit.name}` : `Complete ${habit.name}`"
           >
             {{ completedToday ? 'Undo' : 'Complete' }}
           </Button>
           
           <div v-else class="flex items-center gap-2 text-hunter-primary">
-            <svg class="w-5 h-5 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
+            <svg class="w-5 h-5 animate-pulse" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
               <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
             </svg>
             <span class="text-sm font-mono">Completed</span>
