@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { HunterState, HunterStats, HunterRank } from '../types';
-import { calculateLevelFromXp, calculateRankFromXp, getStatGainForLevel, formatXp } from '../utils/xp';
+import type { HunterState, HunterStats } from '../types';
+import {
+  calculateLevelFromXp,
+  calculateRankFromXp,
+  formatXp,
+  getRankProgress,
+  getStatGainForLevel,
+} from '../utils/xp';
 
 const DEFAULT_STATS: HunterStats = {
   STR: 10,
@@ -131,21 +137,7 @@ export const useHunterStore = defineStore('hunter', () => {
     return xpForNextLevel;
   });
 
-  const rankProgress = computed(() => {
-    const thresholds: Record<HunterRank, number> = {
-      E: 0, D: 500, C: 2000, B: 5000, A: 15000, S: 50000,
-    };
-    const currentThreshold = thresholds[state.value.rank];
-    const nextRankIndex = ['E', 'D', 'C', 'B', 'A', 'S'].indexOf(state.value.rank) + 1;
-    const nextThreshold = nextRankIndex < 6 ? thresholds[['E', 'D', 'C', 'B', 'A', 'S'][nextRankIndex] as HunterRank] : 50000;
-    
-    const progress = (state.value.totalXp - currentThreshold) / (nextThreshold - currentThreshold);
-    return {
-      current: state.value.totalXp - currentThreshold,
-      next: nextThreshold - currentThreshold,
-      progress: Math.min(Math.max(progress, 0), 1),
-    };
-  });
+  const rankProgress = computed(() => getRankProgress(state.value.rank, state.value.totalXp));
 
   const totalStatPoints = computed(() => {
     return Object.values(state.value.stats).reduce((a, b) => a + b, 0);

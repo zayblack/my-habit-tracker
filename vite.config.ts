@@ -126,7 +126,7 @@ export default defineConfig({
             if (id.includes('vue') || id.includes('vue-router') || id.includes('pinia')) {
               return 'vendor';
             }
-            if (id.includes('@vueuse') || id.includes('idb')) {
+            if (id.includes('idb')) {
               return 'utils';
             }
             return 'vendor';

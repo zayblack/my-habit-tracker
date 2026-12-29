@@ -40,10 +40,19 @@ export function getRankProgress(rank: HunterRank, totalXp: number): { current: n
   
   const currentThreshold = thresholds[rank];
   const nextRankIndex = ['E', 'D', 'C', 'B', 'A', 'S'].indexOf(rank) + 1;
-  const nextThreshold = nextRankIndex < 6 ? thresholds[['E', 'D', 'C', 'B', 'A', 'S'][nextRankIndex] as HunterRank] : 50000;
-  
+
+  // S-Rank is the highest rank: there is no next threshold to progress towards.
+  if (nextRankIndex >= 6) {
+    return {
+      current: Math.max(0, totalXp - currentThreshold),
+      next: 0,
+      progress: 1,
+    };
+  }
+
+  const nextThreshold = thresholds[['E', 'D', 'C', 'B', 'A', 'S'][nextRankIndex] as HunterRank];
   const progress = (totalXp - currentThreshold) / (nextThreshold - currentThreshold);
-  
+
   return {
     current: totalXp - currentThreshold,
     next: nextThreshold - currentThreshold,
@@ -78,12 +87,16 @@ export function calculateStatXpReward(baseXp: number, streak: number, statMultip
 }
 
 export function getStatGainForLevel(level: number): number {
-  // Gain 1 stat point per level, bonus at milestones
-  let points = level;
-  if (level % 10 === 0) points += 2; // Bonus at 10, 20, 30...
-  if (level % 25 === 0) points += 3; // Extra bonus at 25, 50, 75...
-  if (level % 50 === 0) points += 5; // Major bonus at 50, 100...
-  return points;
+  // Cumulative stat points earned by reaching `level`: 1 per level plus milestone
+  // bonuses that stay earned. Counting bonus levels (`floor(level / N)`) instead of
+  // only the exact milestone level keeps the total monotonic, so each level-up always
+  // grants at least 1 point and leveling down always claws points back.
+  return (
+    level +
+    2 * Math.floor(level / 10) + // +2 at 10, 20, 30...
+    3 * Math.floor(level / 25) + // +3 at 25, 50, 75...
+    5 * Math.floor(level / 50)   // +5 at 50, 100...
+  );
 }
 
 export function formatXp(xp: number): string {
