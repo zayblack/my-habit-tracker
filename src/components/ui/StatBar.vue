@@ -46,16 +46,9 @@ const statIcon = computed(() => STAT_ICONS[props.stat]);
 
 <template>
   <div class="w-full">
-    <div v-if="showLabel" class="flex items-center justify-between mb-1.5">
-      <div class="flex items-center gap-2">
-        <span class="text-lg" aria-hidden="true">{{ statIcon }}</span>
-        <span class="font-cinzel text-hunter-gold uppercase tracking-wider" :class="labelSizeClasses">{{ statLabel }}</span>
-      </div>
-      <span v-if="showValue" class="flex items-center gap-1" :class="labelSizeClasses">
-        <span class="font-cinzel text-hunter-text tabular-nums">{{ value }}</span>
-        <span class="text-hunter-textMuted/60 font-mono">/</span>
-        <span class="font-mono text-hunter-textMuted tabular-nums">{{ max }}</span>
-      </span>
+    <div v-if="showLabel" class="flex items-center gap-2 mb-1.5">
+      <span class="text-lg" aria-hidden="true">{{ statIcon }}</span>
+      <span class="font-cinzel text-hunter-gold uppercase tracking-wider" :class="labelSizeClasses">{{ statLabel }}</span>
     </div>
     
     <div 
@@ -91,6 +84,15 @@ const statIcon = computed(() => STAT_ICONS[props.stat]);
       <div class="absolute inset-0 flex" aria-hidden="true">
         <div v-for="i in 10" :key="i" class="flex-1 border-r border-hunter-border/30 last:border-0" />
       </div>
+    </div>
+
+    <!-- Value at bottom -->
+    <div v-if="showValue" class="flex justify-end mt-1.5" :class="labelSizeClasses">
+      <span class="flex items-center gap-1">
+        <span class="font-cinzel text-hunter-text tabular-nums">{{ value }}</span>
+        <span class="text-hunter-textMuted/60 font-mono">/</span>
+        <span class="font-mono text-hunter-textMuted tabular-nums">{{ max }}</span>
+      </span>
     </div>
   </div>
 </template>
