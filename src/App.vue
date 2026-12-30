@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
+import { onMounted, onUnmounted, computed, ref, watch, nextTick } from 'vue';
 import { RouterView, useRouter, useRoute } from 'vue-router';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
 import { useHunterStore } from './stores/hunter';
@@ -12,6 +12,7 @@ import { usePersistence } from './stores/persistence';
 import { useNotificationsStore } from './stores/notifications';
 import { usePwaStore } from './stores/pwa';
 import { useSFX } from './stores';
+import { startClock } from './composables/useClock';
 import NotificationContainer from './components/ui/NotificationContainer.vue';
 import LevelUpModal from './components/animations/LevelUpModal.vue';
 import PwaUpdateBanner from './components/ui/PwaUpdateBanner.vue';
@@ -75,9 +76,22 @@ function startUpdateChecks(registration?: ServiceWorkerRegistration) {
   }, 60 * 60 * 1000);
 }
 
-// Debounced autosave so every state change (XP, completions, gates, skills...) persists
+// Debounced autosave so every state change (XP, completions, gates, skills...) persists.
+// Stores are hydrated exactly once here; views must never reload over in-memory state.
 let persistenceReady = false;
+let hydrated = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let stopClock: (() => void) | undefined;
+
+// Surface storage failures instead of only logging them to the console
+const storageError = ref<string | null>(null);
+
+type PersistedData = Awaited<ReturnType<typeof persistence.loadAll>>;
+
+// Cross-tab sync: after a successful save, other tabs reload the shared IndexedDB state
+const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let channel: BroadcastChannel | null = null;
+let applyingRemote = false;
 
 function collectPersistedState() {
   const gatesData = gatesStore.getPersistedState();
@@ -86,11 +100,90 @@ function collectPersistedState() {
     habits: habitsStore.habits,
     completions: habitsStore.completions,
     shadows: shadowsStore.shadows,
+    dismissedShadowHabitIds: shadowsStore.getPersistedDismissedHabitIds(),
     gates: gatesData.gates,
     gateProgress: gatesData.progress,
     gateKeys: gatesData.keys,
     skills: skillsStore.getPersistedState(),
   };
+}
+
+function applyLoadedData(data: PersistedData, initializeGates: boolean) {
+  if (data.hunter) hunterStore.load(data.hunter);
+  habitsStore.load(data.habits, data.completions);
+  shadowsStore.load(data.shadows, data.dismissedShadowHabitIds);
+  gatesStore.load({
+    gates: data.gates,
+    progress: data.gateProgress,
+    keys: data.gateKeys,
+  });
+  if (data.skills) skillsStore.load(data.skills);
+  if (initializeGates) gatesStore.initializeGates();
+}
+
+async function hydrate() {
+  if (hydrated) return;
+  hydrated = true;
+
+  try {
+    const data = await persistence.loadAll();
+    applyLoadedData(data, true);
+
+    // Start autosaving only after initial data loaded successfully, so a failed read can never
+    // overwrite stored progress with fresh defaults. Also persists any gates spawned above.
+    persistenceReady = true;
+    storageError.value = null;
+    scheduleSave();
+  } catch (err) {
+    // Allow the Retry button in the storage error banner to try again
+    hydrated = false;
+    console.error('Failed to load saved data:', err);
+    storageError.value =
+      'Could not load saved data from this browser. Your progress may not be saved until storage is available.';
+  }
+}
+
+async function reloadFromStorage() {
+  applyingRemote = true;
+  try {
+    const data = await persistence.loadAll();
+    // Gates were already initialized/expired-handled by the saving tab
+    applyLoadedData(data, false);
+    // Let watchers triggered by applying the remote state flush while saves are suppressed
+    await nextTick();
+  } catch (err) {
+    console.error('Failed to sync data from another tab:', err);
+  } finally {
+    applyingRemote = false;
+  }
+}
+
+function setupSyncChannel() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  channel = new BroadcastChannel('solo-leveling-habits');
+  channel.onmessage = (event: MessageEvent) => {
+    const message = event.data as { type?: string; tabId?: string } | null;
+    if (!message || message.type !== 'state-saved' || message.tabId === TAB_ID) return;
+    // Don't clobber unsaved local edits; this tab's own save will sync everyone instead
+    if (saveTimer !== undefined || !persistenceReady) return;
+    void reloadFromStorage();
+  };
+}
+
+function requestPersistentStorage() {
+  if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+    void navigator.storage.persist().catch(() => {
+      // Best-effort: the browser may decline persistent storage
+    });
+  }
+}
+
+function retryStorage() {
+  if (!persistenceReady) {
+    void hydrate();
+  } else {
+    void saveNow();
+  }
 }
 
 /** Writes all state to IndexedDB immediately. Safe to await before applying an update. */
@@ -102,8 +195,12 @@ async function saveNow() {
   if (!persistenceReady) return;
   try {
     await persistence.saveAll(collectPersistedState());
+    storageError.value = null;
+    channel?.postMessage({ type: 'state-saved', tabId: TAB_ID });
   } catch (err) {
     console.error('Autosave failed:', err);
+    storageError.value =
+      'Saving failed — recent changes may not be persisted. Check browser storage or retry.';
   }
 }
 
@@ -114,6 +211,17 @@ function scheduleSave() {
     saveTimer = undefined;
     void saveNow();
   }, 150);
+}
+
+/** Flushes a pending debounced save immediately (tab hidden / closing, or app unmount). */
+function flushPendingSave() {
+  if (saveTimer !== undefined) {
+    void saveNow();
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) flushPendingSave();
 }
 
 function dismissUpdate() {
@@ -136,13 +244,17 @@ watch(
     habitsStore.habits,
     habitsStore.completions,
     shadowsStore.shadows,
+    shadowsStore.dismissedHabitIds,
     gatesStore.gates,
     gatesStore.gateProgress,
     gatesStore.gateKeys,
     skillsStore.unlockedSkills,
     skillsStore.allocatedPoints,
   ],
-  scheduleSave,
+  () => {
+    if (applyingRemote) return;
+    scheduleSave();
+  },
   { deep: true }
 );
 
@@ -157,38 +269,36 @@ const navItems = [
   { name: 'Settings', route: 'settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-1.066 2.573c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 001.066-2.573c-.94-1.543-.826 3.31-2.37-2.37a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 001.066-2.573c-.94-1.543-.826 3.31-2.37-2.37.996.608 2.296.07 2.572-1.065z' },
 ];
 
-onMounted(async () => {
+onMounted(() => {
   // Initialize SFX on first user interaction
   sfx.initAudio();
-  
-  // Load all data
-  await Promise.all([
-    hunterStore.load(),
-    habitsStore.load(),
-    shadowsStore.load(),
-    gatesStore.load(),
-  ]);
-  
-  const data = await persistence.loadAll();
-  if (data.hunter) hunterStore.load(data.hunter);
-  if (data.habits.length) habitsStore.load(data.habits, data.completions);
-  if (data.shadows.length) shadowsStore.load(data.shadows);
-  if (data.gates) gatesStore.load({
-    gates: data.gates,
-    progress: data.gateProgress || [],
-    keys: data.gateKeys || [],
-  });
-  if (data.skills) skillsStore.load(data.skills);
-  
-  gatesStore.initializeGates();
 
-  // Start autosaving after initial data is loaded, and persist any gates spawned above
-  persistenceReady = true;
-  scheduleSave();
+  // Ask the browser to keep our local data instead of evicting it under storage pressure
+  requestPersistentStorage();
+
+  // Shared reactive clock: rolls quests/gates over at midnight and keeps countdowns fresh
+  stopClock = startClock();
+
+  // Keep multiple open tabs in sync
+  setupSyncChannel();
+
+  // Flush pending autosaves when the tab is hidden/closed so nothing is lost
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('pagehide', flushPendingSave);
+
+  void hydrate();
 });
 
 onUnmounted(() => {
   if (updateTimer !== undefined) window.clearInterval(updateTimer);
+  stopClock?.();
+  stopClock = undefined;
+  channel?.close();
+  channel = null;
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  window.removeEventListener('pagehide', flushPendingSave);
+  // Flush any pending autosave instead of dropping it
+  flushPendingSave();
   if (saveTimer !== undefined) clearTimeout(saveTimer);
 });
 </script>
@@ -196,6 +306,23 @@ onUnmounted(() => {
 <template>
   <div class="min-h-screen bg-hunter-bg flex">
     <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- Storage error banner -->
+    <div
+      v-if="storageError"
+      role="alert"
+      class="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-lg bg-hunter-card border border-hunter-red/60 rounded-xl px-4 py-3 shadow-glow-red flex items-center gap-3"
+    >
+      <span class="text-hunter-red text-lg shrink-0" aria-hidden="true">⚠</span>
+      <p class="font-mono text-xs sm:text-sm text-hunter-red flex-1 break-words">{{ storageError }}</p>
+      <button
+        type="button"
+        @click="retryStorage"
+        class="shrink-0 px-3 py-2 min-h-[44px] text-xs font-mono rounded-lg border border-hunter-red/50 text-hunter-red hover:bg-hunter-red/10 transition-colors"
+      >
+        Retry
+      </button>
+    </div>
 
     <!-- Desktop Sidebar (lg+) -->
     <aside class="hidden lg:flex fixed left-0 top-0 bottom-0 w-64 bg-hunter-card/95 backdrop-blur-xl border-r border-hunter-border z-40 flex-col">

@@ -4,7 +4,8 @@ import { useShadowsStore } from '../../stores/shadows';
 import ShadowCard from './ShadowCard.vue';
 import Card from '../ui/Card.vue';
 import RankBadge from '../ui/RankBadge.vue';
-import type { HunterRank, Shadow } from '../../types';
+import type { HunterRank, Shadow, StatType } from '../../types';
+import { STAT_LABELS } from '../../types';
 
 const shadowsStore = useShadowsStore();
 
@@ -25,6 +26,13 @@ function getShadowsForRank(rank: HunterRank): Shadow[] {
 }
 
 const hasShadows = computed(() => shadowsStore.shadows.length > 0);
+
+const activeBonuses = computed(() => {
+  const bonuses = shadowsStore.statXpBonuses;
+  return (Object.keys(bonuses) as StatType[])
+    .filter(stat => bonuses[stat] > 0)
+    .map(stat => ({ stat, label: STAT_LABELS[stat], percent: bonuses[stat] }));
+});
 </script>
 
 <template>
@@ -39,10 +47,23 @@ const hasShadows = computed(() => shadowsStore.shadows.length > 0);
         </div>
       </div>
       
-      <div class="flex items-center justify-center gap-6 text-sm font-mono text-hunter-textMuted">
+      <div class="flex items-center justify-center gap-6 text-sm font-mono text-hunter-textMuted flex-wrap">
         <span>Strongest: {{ shadowsStore.highestRankShadow?.habitName || 'None' }}</span>
-        <span>•</span>
+        <span aria-hidden="true">•</span>
         <span>{{ shadowsStore.shadows.reduce((sum, s) => sum + s.level, 0) }} Total Levels</span>
+      </div>
+
+      <div v-if="activeBonuses.length > 0" class="mt-4 pt-4 border-t border-hunter-border/30">
+        <p class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider mb-2">Army XP Bonuses</p>
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <span
+            v-for="bonus in activeBonuses"
+            :key="bonus.stat"
+            class="px-2.5 py-1 text-xs font-mono rounded-full bg-hunter-gold/10 border border-hunter-gold/40 text-hunter-gold"
+          >
+            +{{ bonus.percent }}% {{ bonus.label }} XP
+          </span>
+        </div>
       </div>
     </Card>
     

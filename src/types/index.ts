@@ -38,6 +38,11 @@ export interface HabitCompletion {
   completedAt: number;
   xpGained: number;
   streakAtCompletion: number;
+  // Quest details snapshotted at completion time so history survives edits/deletions.
+  // Optional for backwards compatibility with older stored/exported completions.
+  habitName?: string;
+  difficulty?: QuestDifficulty;
+  stat?: StatType;
 }
 
 export interface Shadow {
@@ -63,7 +68,7 @@ export interface HunterState {
 
 export interface SystemNotification {
   id: string;
-  type: 'quest_complete' | 'level_up' | 'rank_up' | 'stat_up' | 'shadow_extracted' | 'skill_unlock';
+  type: 'quest_complete' | 'level_up' | 'rank_up' | 'stat_up' | 'shadow_extracted' | 'skill_unlock' | 'system';
   title: string;
   message: string;
   timestamp: number;

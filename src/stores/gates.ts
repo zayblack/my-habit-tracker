@@ -1,11 +1,15 @@
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
-import type { Gate, GateProgress, GateKey, GateReward, GateType } from '../types';
+import type { Gate, GateProgress, GateKey, GateReward, GateRequirement, GateType } from '../types';
 import { GATE_TEMPLATES, generateObjectives } from '../types/gates';
 import { generateId, startOfDay, startOfWeek } from '../utils/dates';
+import { currentTime } from '../composables/useClock';
 import { useHabitsStore } from './habits';
 import { useHunterStore } from './hunter';
 import { useNotificationsStore } from './notifications';
+
+const RANK_ORDER = ['E', 'D', 'C', 'B', 'A', 'S'];
+const BOSS_TEMPLATE_INDEX = GATE_TEMPLATES.findIndex(t => t.type === 'boss');
 
 export const useGatesStore = defineStore('gates', () => {
   const habitsStore = useHabitsStore();
@@ -19,9 +23,9 @@ export const useGatesStore = defineStore('gates', () => {
   const isLoaded = ref(false);
 
   // Computed
-  const activeGates = computed(() => gates.value.filter(g => g.isActive && g.expiresAt > Date.now()));
+  const activeGates = computed(() => gates.value.filter(g => g.isActive && g.expiresAt > currentTime()));
   const completedGates = computed(() => gates.value.filter(g => g.completedAt !== null));
-  const availableGates = computed(() => gates.value.filter(g => !g.isActive && g.expiresAt > Date.now()));
+  const availableGates = computed(() => gates.value.filter(g => !g.isActive && g.expiresAt > currentTime()));
   
   const gatesByType = computed(() => {
     const grouped: Record<GateType, Gate[]> = {
@@ -55,29 +59,41 @@ export const useGatesStore = defineStore('gates', () => {
     };
   }
 
-  function canEnterGate(gate: Gate): boolean {
+  function meetsRequirements(requirements: GateRequirement): boolean {
     // Check level requirement
-    if (gate.requirements.minLevel && hunterStore.state.level < gate.requirements.minLevel) {
+    if (requirements.minLevel && hunterStore.state.level < requirements.minLevel) {
       return false;
     }
     // Check rank requirement
-    if (gate.requirements.minRank) {
-      const rankOrder = ['E', 'D', 'C', 'B', 'A', 'S'];
-      if (rankOrder.indexOf(hunterStore.state.rank) < rankOrder.indexOf(gate.requirements.minRank)) {
+    if (requirements.minRank) {
+      if (RANK_ORDER.indexOf(hunterStore.state.rank) < RANK_ORDER.indexOf(requirements.minRank)) {
         return false;
       }
     }
     // Check stat requirements
-    if (gate.requirements.requiredStats) {
-      for (const [stat, value] of Object.entries(gate.requirements.requiredStats)) {
+    if (requirements.requiredStats) {
+      for (const [stat, value] of Object.entries(requirements.requiredStats)) {
         if (hunterStore.state.stats[stat as keyof typeof hunterStore.state.stats] < value) {
           return false;
         }
       }
     }
-    // Check cooldown
-    const lastCompleted = gates.value.find(g => g.id === gate.id && g.completedAt);
-    if (lastCompleted && lastCompleted.completedAt && Date.now() - lastCompleted.completedAt < gate.cooldown) {
+    return true;
+  }
+
+  function canEnterGate(gate: Gate): boolean {
+    if (!meetsRequirements(gate.requirements)) return false;
+
+    // Cooldown is tracked per gate template (same name), including the gate itself once cleared
+    const now = currentTime();
+    let lastCompletedAt: number | null = null;
+    for (const other of gates.value) {
+      if (other.name !== gate.name || other.completedAt === null) continue;
+      if (lastCompletedAt === null || other.completedAt > lastCompletedAt) {
+        lastCompletedAt = other.completedAt;
+      }
+    }
+    if (lastCompletedAt !== null && now - lastCompletedAt < gate.cooldown) {
       return false;
     }
     return true;
@@ -141,12 +157,30 @@ export const useGatesStore = defineStore('gates', () => {
     }
   }
 
-  function spawnSpecialGate() {
+  function spawnSpecialGate(): Gate | null {
     const specialTemplates = GATE_TEMPLATES.filter(t => t.type === 'special');
-    if (specialTemplates.length > 0) {
-      const templateIndex = GATE_TEMPLATES.indexOf(specialTemplates[Math.floor(Math.random() * specialTemplates.length)]);
-      spawnGate(templateIndex);
-    }
+    if (specialTemplates.length === 0) return null;
+    const templateIndex = GATE_TEMPLATES.indexOf(specialTemplates[Math.floor(Math.random() * specialTemplates.length)]);
+    return spawnGate(templateIndex);
+  }
+
+  const activeBossGate = computed(() => {
+    const now = currentTime();
+    return gates.value.find(g => g.type === 'boss' && g.isActive && g.completedAt === null && g.expiresAt > now) ?? null;
+  });
+
+  const canSummonBossGate = computed(() => {
+    if (BOSS_TEMPLATE_INDEX === -1) return false;
+    if (activeBossGate.value) return false;
+    return meetsRequirements(GATE_TEMPLATES[BOSS_TEMPLATE_INDEX].requirements);
+  });
+
+  /** Spawns the boss gate when the hunter qualifies and no boss gate is already active. */
+  function spawnBossGate(): Gate | null {
+    if (BOSS_TEMPLATE_INDEX === -1) return null;
+    if (activeBossGate.value) return null;
+    if (!meetsRequirements(GATE_TEMPLATES[BOSS_TEMPLATE_INDEX].requirements)) return null;
+    return spawnGate(BOSS_TEMPLATE_INDEX);
   }
 
   function updateGateProgress(gateId: string, objectiveId: string, progress: number) {
@@ -156,20 +190,22 @@ export const useGatesStore = defineStore('gates', () => {
     const objective = progressRecord.objectives.find(o => o.id === objectiveId);
     if (!objective) return;
 
-    const clamped = Math.min(progress, objective.target);
-    if (objective.current === clamped) return;
-
-    objective.current = clamped;
-    progressRecord.lastUpdated = Date.now();
-
-    // Keep the gate's own objective view in sync (cards/detail read gate.objectives)
     const gate = gates.value.find(g => g.id === gateId);
-    const gateObjective = gate?.objectives.find(o => o.id === objectiveId);
-    if (gateObjective) gateObjective.current = clamped;
+    if (!gate) return;
 
-    // Check if all objectives completed
-    const allComplete = progressRecord.objectives.every(o => o.current >= o.target);
-    if (allComplete) {
+    const clamped = Math.min(Math.max(progress, 0), objective.target);
+    if (objective.current !== clamped) {
+      objective.current = clamped;
+      progressRecord.lastUpdated = Date.now();
+
+      // Keep the gate's own objective view in sync (cards/detail read gate.objectives)
+      const gateObjective = gate.objectives.find(o => o.id === objectiveId);
+      if (gateObjective) gateObjective.current = clamped;
+    }
+
+    // Always evaluate completion, even when this objective's value didn't change, so a gate
+    // whose objectives are all at target (e.g. after a sync) still completes.
+    if (!gate.completedAt && progressRecord.objectives.every(o => o.current >= o.target)) {
       completeGate(gateId);
     }
   }
@@ -234,6 +270,51 @@ export const useGatesStore = defineStore('gates', () => {
     return true;
   }
 
+  const eligibleSpecialTemplates = computed(() =>
+    GATE_TEMPLATES.filter(t => t.type === 'special' && meetsRequirements(t.requirements)),
+  );
+
+  const canUseSpecialKey = computed(
+    () => totalGateKeys.value > 0 && eligibleSpecialTemplates.value.length > 0,
+  );
+
+  /**
+   * Consumes one Gate Key (the given one, or the first unused key) to summon a special gate
+   * the hunter qualifies for. Returns the spawned gate, or null when no key/template is usable.
+   */
+  function useGateKeyForSpecial(keyId?: string): Gate | null {
+    const key = keyId
+      ? gateKeys.value.find(k => k.id === keyId && !k.usedAt)
+      : gateKeys.value.find(k => !k.usedAt);
+    if (!key) return null;
+
+    const specialTemplates = eligibleSpecialTemplates.value;
+    if (specialTemplates.length === 0) return null;
+
+    const template = specialTemplates[Math.floor(Math.random() * specialTemplates.length)];
+    key.usedAt = Date.now();
+    return spawnGate(GATE_TEMPLATES.indexOf(template));
+  }
+
+  /**
+   * Enters an active gate after verifying requirements/cooldown. Objectives already track
+   * quest completions automatically, so entering confirms the hunt and syncs any progress.
+   */
+  function enterGate(gateId: string): boolean {
+    const gate = gates.value.find(g => g.id === gateId);
+    if (!gate || gate.completedAt || !gate.isActive || gate.expiresAt <= currentTime()) return false;
+    if (!canEnterGate(gate)) return false;
+
+    checkGateProgress();
+    notificationsStore.show(
+      'system',
+      `Entered Gate: ${gate.name}`,
+      'Objectives now track your quest completions automatically.',
+      { gateId }
+    );
+    return true;
+  }
+
   function gatePeriodStart(gate: Gate): number {
     if (gate.type === 'daily') return startOfDay().getTime();
     if (gate.type === 'weekly') return startOfWeek().getTime();
@@ -248,6 +329,8 @@ export const useGatesStore = defineStore('gates', () => {
     for (const progress of gateProgress.value) {
       const gate = gates.value.find(g => g.id === progress.gateId);
       if (!gate || gate.completedAt || !gate.isActive || gate.expiresAt <= now) continue;
+      // Gates the hunter doesn't qualify for (level/rank/stats/cooldown) don't track progress
+      if (!canEnterGate(gate)) continue;
 
       const periodStart = gatePeriodStart(gate);
       const periodCompletions = habitsStore.completions.filter(
@@ -350,18 +433,25 @@ export const useGatesStore = defineStore('gates', () => {
     totalGateKeys,
     activeGateCount,
     completedGateCount,
+    activeBossGate,
+    canSummonBossGate,
+    canUseSpecialKey,
     load,
     getPersistedState,
+    meetsRequirements,
     canEnterGate,
     spawnGate,
     spawnDailyGates,
     spawnWeeklyGates,
     spawnSpecialGate,
+    spawnBossGate,
+    enterGate,
     updateGateProgress,
     completeGate,
     giveReward,
     addGateKey,
     useGateKey,
+    useGateKeyForSpecial,
     checkGateProgress,
     claimRewards,
     initializeGates,

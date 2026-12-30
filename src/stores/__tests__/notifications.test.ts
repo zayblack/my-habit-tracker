@@ -30,7 +30,7 @@ describe('useNotificationsStore', () => {
     expect(second.id).not.toBe(first.id);
     expect(store.notifications.map((n) => n.title)).toEqual(['Second', 'First']);
     expect(store.notifications[1]).toMatchObject({
-      type: 'quest_complete',
+      type: 'system',
       title: 'First',
       message: 'Message one',
       timestamp: BASE,

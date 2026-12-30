@@ -8,8 +8,48 @@ const DEFAULT_SFX_CONFIG: SFXConfig = {
   enabled: true
 };
 
+const SFX_STORAGE_KEY = 'sl-habits-sfx';
+
 let audioContext: AudioContext | null = null;
-let sfxConfig = { ...DEFAULT_SFX_CONFIG };
+let sfxConfig = loadSFXConfig();
+
+function isValidSFXConfig(value: unknown): value is Partial<SFXConfig> {
+  if (!value || typeof value !== 'object') return false;
+  const config = value as Partial<SFXConfig>;
+  if (config.enabled !== undefined && typeof config.enabled !== 'boolean') return false;
+  if (config.volume !== undefined && (typeof config.volume !== 'number' || !Number.isFinite(config.volume))) {
+    return false;
+  }
+  return true;
+}
+
+/** Loads saved sound preferences from localStorage (device-local, not part of backups). */
+function loadSFXConfig(): SFXConfig {
+  const config = { ...DEFAULT_SFX_CONFIG };
+  try {
+    if (typeof localStorage === 'undefined') return config;
+    const raw = localStorage.getItem(SFX_STORAGE_KEY);
+    if (!raw) return config;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidSFXConfig(parsed)) return config;
+    if (typeof parsed.enabled === 'boolean') config.enabled = parsed.enabled;
+    if (typeof parsed.volume === 'number') {
+      config.volume = Math.max(0, Math.min(1, parsed.volume));
+    }
+  } catch {
+    // Ignore unreadable/corrupt preferences and use defaults
+  }
+  return config;
+}
+
+function saveSFXConfig(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SFX_STORAGE_KEY, JSON.stringify(sfxConfig));
+  } catch {
+    // Storage may be unavailable (private mode / quota); the in-memory config still applies
+  }
+}
 
 function getAudioContext(): AudioContext {
   if (!audioContext) {
@@ -22,7 +62,12 @@ function getAudioContext(): AudioContext {
 }
 
 function setSFXConfig(config: Partial<SFXConfig>) {
-  sfxConfig = { ...sfxConfig, ...config };
+  const next = { ...sfxConfig, ...config };
+  if (typeof next.volume === 'number') {
+    next.volume = Math.max(0, Math.min(1, next.volume));
+  }
+  sfxConfig = next;
+  saveSFXConfig();
 }
 
 function getSFXConfig(): SFXConfig {
@@ -128,19 +173,20 @@ export const SFX = {
  * Initialize audio on first user interaction
  */
 export function initAudio() {
-  document.addEventListener('click', () => {
-    const ctx = getAudioContext();
-    if (ctx.state === 'suspended') {
-      ctx.resume();
+  const unlockAudio = () => {
+    if (!sfxConfig.enabled) return;
+    try {
+      const ctx = getAudioContext();
+      if (ctx.state === 'suspended') {
+        ctx.resume();
+      }
+    } catch {
+      // Audio may be unavailable on this device/browser
     }
-  }, { once: true });
-  
-  document.addEventListener('keydown', () => {
-    const ctx = getAudioContext();
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
-  }, { once: true });
+  };
+
+  document.addEventListener('click', unlockAudio, { once: true });
+  document.addEventListener('keydown', unlockAudio, { once: true });
 }
 
 /**

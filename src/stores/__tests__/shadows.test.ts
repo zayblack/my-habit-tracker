@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { useShadowsStore } from '../shadows';
+import { SHADOW_MAX_LEVEL, SHADOW_STRENGTHEN_COST, useShadowsStore } from '../shadows';
+import { useHunterStore } from '../hunter';
 import type { Habit, HunterRank, StatType } from '../../types';
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -118,38 +119,137 @@ describe('useShadowsStore', () => {
   });
 
   describe('upgradeShadow / dismissShadow', () => {
-    it('upgrades level and recalculates rank from total completions', () => {
+    it('strengthening costs stat points, bumps the level and recalculates rank', () => {
       const store = setup();
+      const hunter = useHunterStore();
       const shadow = store.extractShadow(
         makeHabit({ currentStreak: 7, completions: completionsOf(19) }),
       )!;
       expect(shadow.rank).toBe('E');
       expect(shadow.level).toBe(1);
 
-      // Even without changing totalCompletions, upgrade bumps the level
-      store.upgradeShadow(shadow.id);
+      // No unallocated stat points -> strengthening is refused and nothing changes
+      expect(store.upgradeShadow(shadow.id)).toBe(false);
+      expect(shadow.level).toBe(1);
+      expect(hunter.state.statPoints).toBe(0);
+
+      hunter.state.statPoints = 2;
+      expect(store.upgradeShadow(shadow.id)).toBe(true);
       expect(shadow.level).toBe(2);
       expect(shadow.rank).toBe('E');
+      expect(hunter.state.statPoints).toBe(1);
 
       shadow.totalCompletions = 50;
-      store.upgradeShadow(shadow.id);
+      expect(store.upgradeShadow(shadow.id)).toBe(true);
       expect(shadow.level).toBe(3);
       expect(shadow.rank).toBe('C');
+      expect(hunter.state.statPoints).toBe(0);
+      expect(SHADOW_STRENGTHEN_COST).toBe(1);
     });
 
-    it('ignores upgrades for unknown shadows', () => {
+    it('cannot strengthen past the maximum level', () => {
       const store = setup();
-      expect(() => store.upgradeShadow('missing')).not.toThrow();
+      const hunter = useHunterStore();
+      hunter.state.statPoints = 100;
+      const shadow = store.extractShadow(makeHabit({ currentStreak: 7 }))!;
+      shadow.level = SHADOW_MAX_LEVEL;
+
+      expect(store.upgradeShadow(shadow.id)).toBe(false);
+      expect(shadow.level).toBe(SHADOW_MAX_LEVEL);
+      expect(hunter.state.statPoints).toBe(100);
     });
 
-    it('dismisses a shadow by id and ignores unknown ids', () => {
+    it('ignores upgrades for unknown shadows without spending points', () => {
       const store = setup();
-      const shadow = store.extractShadow(makeHabit())!;
+      const hunter = useHunterStore();
+      hunter.state.statPoints = 3;
+      expect(store.upgradeShadow('missing')).toBe(false);
+      expect(hunter.state.statPoints).toBe(3);
+    });
+
+    it('dismisses a shadow, opts the quest out of future extraction and ignores unknown ids', () => {
+      const store = setup();
+      const habit = makeHabit();
+      const shadow = store.extractShadow(habit)!;
       store.dismissShadow('missing');
       expect(store.totalShadows).toBe(1);
+      expect(store.dismissedHabitIds).toEqual([]);
+
       store.dismissShadow(shadow.id);
       expect(store.shadows).toEqual([]);
       expect(store.totalShadows).toBe(0);
+      expect(store.dismissedHabitIds).toEqual([habit.id]);
+      expect(store.isDismissed(habit.id)).toBe(true);
+
+      // Released shadows must not be re-extracted by Extract All or a page reload
+      expect(store.canExtract(habit)).toBe(false);
+      expect(store.extractShadow(habit)).toBeNull();
+      expect(store.totalShadows).toBe(0);
+
+      // Dismissing again is harmless and doesn't duplicate the opt-out
+      store.dismissShadow(shadow.id);
+      expect(store.dismissedHabitIds).toEqual([habit.id]);
+    });
+
+    it('removeShadow drops a shadow without opting the quest out of future extraction', () => {
+      const store = setup();
+      const habit = makeHabit();
+      const shadow = store.extractShadow(habit)!;
+
+      store.removeShadow('missing');
+      expect(store.totalShadows).toBe(1);
+
+      store.removeShadow(shadow.id);
+      expect(store.totalShadows).toBe(0);
+      expect(store.dismissedHabitIds).toEqual([]);
+      expect(store.canExtract(habit)).toBe(true);
+      expect(store.extractShadow(habit)).not.toBeNull();
+    });
+  });
+
+  describe('canExtract / syncShadowForHabit', () => {
+    it('marks any unshadowed quest with a 7+ day streak as extractable', () => {
+      const store = setup();
+      const habit = makeHabit({ currentStreak: 9 });
+      expect(store.canExtract(habit)).toBe(true);
+
+      store.extractShadow(habit);
+      expect(store.canExtract(habit)).toBe(false);
+
+      expect(store.canExtract(makeHabit({ id: 'low', currentStreak: 6 }))).toBe(false);
+    });
+
+    it('auto-levels an existing shadow as the streak reaches new 7-day milestones', () => {
+      const store = setup();
+      const habit = makeHabit({ currentStreak: 7, completions: completionsOf(7) });
+      const shadow = store.extractShadow(habit)!;
+      expect(shadow.level).toBe(1);
+
+      // 14-day streak -> level 2, completions and rank refresh
+      habit.currentStreak = 14;
+      habit.completions = completionsOf(20);
+      const synced = store.syncShadowForHabit(habit)!;
+      expect(synced.level).toBe(2);
+      expect(synced.totalCompletions).toBe(20);
+      expect(synced.rank).toBe('D');
+
+      // Level is capped at SHADOW_MAX_LEVEL
+      habit.currentStreak = 700;
+      expect(store.syncShadowForHabit(habit)!.level).toBe(SHADOW_MAX_LEVEL);
+    });
+
+    it('never lowers a shadow level when the streak drops, and ignores quests without a shadow', () => {
+      const store = setup();
+      const habit = makeHabit({ currentStreak: 14, completions: completionsOf(14) });
+      const shadow = store.extractShadow(habit)!;
+      expect(shadow.level).toBe(2);
+
+      habit.currentStreak = 0;
+      store.syncShadowForHabit(habit);
+      expect(shadow.level).toBe(2);
+      expect(shadow.totalCompletions).toBe(14);
+
+      expect(store.syncShadowForHabit(makeHabit({ id: 'no-shadow' }))).toBeNull();
     });
   });
 
@@ -226,6 +326,19 @@ describe('useShadowsStore', () => {
       await store.load();
       expect(store.isLoaded).toBe(true);
       expect(store.shadows).toEqual([]);
+      expect(store.dismissedHabitIds).toEqual([]);
+    });
+
+    it('loads and returns detached copies of dismissed quest ids', async () => {
+      const store = setup();
+      await store.load([], ['habit-1', 'habit-1', 'habit-2']);
+      expect(store.dismissedHabitIds).toEqual(['habit-1', 'habit-2']);
+      expect(store.isDismissed('habit-1')).toBe(true);
+      expect(store.extractShadow(makeHabit({ id: 'habit-1' }))).toBeNull();
+
+      const snapshot = store.getPersistedDismissedHabitIds();
+      snapshot.pop();
+      expect(store.dismissedHabitIds).toEqual(['habit-1', 'habit-2']);
     });
   });
 });

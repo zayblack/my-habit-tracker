@@ -1,27 +1,54 @@
-export function startOfDay(date: Date = new Date()): Date {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  return d;
+/**
+ * Local hour (0-23) at which a new in-game day begins. 0 means midnight.
+ * Configurable so night owls can roll quests over at e.g. 4 AM instead of midnight.
+ */
+let dayStartHour = 0;
+
+/** Sets the day rollover hour (clamped to 0-23). Callers should refresh the reactive clock. */
+export function setDayStartHour(hour: number): void {
+  dayStartHour = Number.isFinite(hour) ? Math.max(0, Math.min(23, Math.floor(hour))) : 0;
 }
 
-export function endOfDay(date: Date = new Date()): Date {
+export function getDayStartHour(): number {
+  return dayStartHour;
+}
+
+/** Start of the logical day containing `date` (honours the configured day rollover hour). */
+export function startOfDay(date: Date = new Date()): Date {
   const d = new Date(date);
-  d.setHours(23, 59, 59, 999);
-  return d;
+  const cutoff = new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    dayStartHour,
+    0,
+    0,
+    0,
+  );
+  // Times before today's rollover hour still belong to the previous logical day
+  if (d.getTime() < cutoff.getTime()) {
+    cutoff.setDate(cutoff.getDate() - 1);
+  }
+  return cutoff;
+}
+
+/** Last millisecond of the logical day containing `date`. */
+export function endOfDay(date: Date = new Date()): Date {
+  // Adding a calendar day preserves the local rollover hour across DST changes
+  return new Date(addDays(startOfDay(date), 1).getTime() - 1);
 }
 
 export function startOfWeek(date: Date = new Date()): Date {
-  const d = new Date(date);
-  const day = d.getDay(); // 0 = Sunday
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday as start
-  d.setDate(diff);
-  return startOfDay(d);
+  // Determine the logical day first so early-morning hours before rollover count as the prior day
+  const start = startOfDay(date);
+  const day = start.getDay(); // 0 = Sunday
+  const diff = day === 0 ? -6 : 1 - day; // Monday as start
+  start.setDate(start.getDate() + diff);
+  return start;
 }
 
 export function endOfWeek(date: Date = new Date()): Date {
-  const d = startOfWeek(date);
-  d.setDate(d.getDate() + 6);
-  return endOfDay(d);
+  return new Date(addDays(startOfWeek(date), 7).getTime() - 1);
 }
 
 export function isToday(date: Date): boolean {
@@ -38,15 +65,21 @@ export function isThisWeek(date: Date): boolean {
 }
 
 export function startOfMonth(date: Date = new Date()): Date {
-  const d = new Date(date);
+  const d = startOfDay(date);
   d.setDate(1);
-  return startOfDay(d);
+  return d;
 }
 
 export function endOfMonth(date: Date = new Date()): Date {
-  const d = new Date(date);
-  d.setMonth(d.getMonth() + 1, 0);
-  return endOfDay(d);
+  const next = startOfMonth(date);
+  next.setMonth(next.getMonth() + 1);
+  return new Date(next.getTime() - 1);
+}
+
+export function startOfYear(date: Date = new Date()): Date {
+  const d = startOfDay(date);
+  d.setMonth(0, 1);
+  return d;
 }
 
 export function addDays(date: Date, days: number): Date {
@@ -55,15 +88,20 @@ export function addDays(date: Date, days: number): Date {
   return d;
 }
 
+/** Logical day key (YYYY-MM-DD) using the configured day rollover. Year-aware so years never collide. */
+export function formatDayKey(value: number | Date): string {
+  const d = startOfDay(value instanceof Date ? value : new Date(value));
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
 export function isSameMonth(date1: Date, date2: Date): boolean {
   return date1.getMonth() === date2.getMonth() && date1.getFullYear() === date2.getFullYear();
 }
 
 export function daysBetween(date1: Date, date2: Date): number {
-  const d1 = startOfDay(date1);
-  const d2 = startOfDay(date2);
-  const diffTime = Math.abs(d2.getTime() - d1.getTime());
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  return Math.abs(dayDiff(date2.getTime(), date1.getTime()));
 }
 
 /**

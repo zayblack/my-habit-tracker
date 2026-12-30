@@ -227,6 +227,115 @@ describe('useGatesStore', () => {
       vi.setSystemTime(BASE + gate.cooldown + 1);
       expect(gates.canEnterGate(gate)).toBe(true);
     });
+
+    it('applies the cooldown across gates spawned from the same template', () => {
+      const { gates } = setup();
+      const first = gates.spawnGate(0)!;
+      const second = gates.spawnGate(0)!;
+      expect(gates.canEnterGate(second)).toBe(true);
+
+      gates.completeGate(first.id);
+      expect(gates.canEnterGate(second)).toBe(false);
+
+      vi.setSystemTime(BASE + first.cooldown + 1);
+      expect(gates.canEnterGate(second)).toBe(true);
+    });
+  });
+
+  describe('entering gates, boss gates and keys', () => {
+    it('enterGate refuses unknown, completed, expired or locked gates', () => {
+      const { gates, notifications, hunter } = setup();
+      expect(gates.enterGate('missing')).toBe(false);
+
+      hunter.state.level = 3;
+      const locked = gates.spawnGate(2)!; // Shadow Hunt requires level 5 + STR 15
+      expect(gates.enterGate(locked.id)).toBe(false);
+      expect(notifications.notifications).toHaveLength(1); // only the spawn notification
+
+      const gate = gates.spawnGate(0)!;
+      const before = notifications.notifications.length;
+      expect(gates.enterGate(gate.id)).toBe(true);
+      expect(notifications.notifications).toHaveLength(before + 1);
+      expect(notifications.notifications[0].title).toBe(`Entered Gate: ${gate.name}`);
+
+      gates.completeGate(gate.id);
+      expect(gates.enterGate(gate.id)).toBe(false);
+
+      // After the cooldown, an expired gate is still refused
+      vi.setSystemTime(BASE + gate.cooldown + 1);
+      hunter.state.level = 3;
+      const expired = gates.spawnGate(1)!; // Evening Patrol: requires level 3
+      vi.setSystemTime(expired.expiresAt + 1);
+      expect(gates.enterGate(expired.id)).toBe(false);
+    });
+
+    it('enterGate syncs progress that already happened in the period', async () => {
+      const { gates, habits } = setup();
+      const gate = gates.spawnGate(0)!;
+      const habit = createHabit(habits, 'Quest 1', 'Hard');
+      habits.completeHabit(habit.id);
+      await nextTick();
+      expect(gate.objectives[0].current).toBe(1);
+
+      expect(gates.enterGate(gate.id)).toBe(true);
+      expect(gate.objectives[0].current).toBe(1);
+    });
+
+    it('spawns a boss gate only when qualified and none is active', () => {
+      const { gates, hunter } = setup();
+      expect(gates.canSummonBossGate).toBe(false);
+      expect(gates.spawnBossGate()).toBeNull();
+
+      hunter.state.level = 49;
+      hunter.state.rank = 'S';
+      expect(gates.spawnBossGate()).toBeNull();
+
+      hunter.state.level = 50;
+      hunter.state.rank = 'A';
+      expect(gates.canSummonBossGate).toBe(true);
+      const boss = gates.spawnBossGate();
+      expect(boss).not.toBeNull();
+      expect(boss?.type).toBe('boss');
+      expect(boss?.name).toBe("Ant King's Lair");
+
+      // Only one active boss gate at a time
+      expect(gates.canSummonBossGate).toBe(false);
+      expect(gates.spawnBossGate()).toBeNull();
+      expect(gates.activeBossGate?.id).toBe(boss?.id);
+    });
+
+    it('useGateKeyForSpecial consumes one unused key and spawns an eligible special gate', () => {
+      seedRandom(5);
+      const { gates, hunter } = setup();
+      expect(gates.useGateKeyForSpecial()).toBeNull();
+
+      // Keys cannot be wasted on special gates the hunter does not qualify for
+      gates.addGateKey(1);
+      expect(gates.canUseSpecialKey).toBe(false);
+      expect(gates.useGateKeyForSpecial()).toBeNull();
+      expect(gates.totalGateKeys).toBe(1);
+
+      hunter.state.level = 20;
+      hunter.state.rank = 'C';
+      expect(gates.canUseSpecialKey).toBe(true);
+
+      gates.addGateKey(1);
+      const spawned = gates.useGateKeyForSpecial();
+      expect(spawned).not.toBeNull();
+      expect(spawned?.type).toBe('special');
+      expect(gates.gates).toContainEqual(spawned);
+      expect(gates.totalGateKeys).toBe(1);
+
+      // Unknown key id leaves keys untouched and spawns nothing
+      const count = gates.gates.length;
+      expect(gates.useGateKeyForSpecial('missing-key')).toBeNull();
+      expect(gates.gates).toHaveLength(count);
+      expect(gates.totalGateKeys).toBe(1);
+
+      expect(gates.useGateKeyForSpecial()).not.toBeNull();
+      expect(gates.totalGateKeys).toBe(0);
+      expect(gates.useGateKeyForSpecial()).toBeNull();
+    });
   });
 
   describe('progress tracking', () => {
@@ -255,6 +364,20 @@ describe('useGatesStore', () => {
       expect(() => gates.updateGateProgress('missing', 'obj_1', 1)).not.toThrow();
       expect(() => gates.updateGateProgress(gate.id, 'missing', 1)).not.toThrow();
       expect(gate.objectives.every((o) => o.current === 0)).toBe(true);
+    });
+
+    it('completes a gate even when the last objective was already synced to its target', () => {
+      const { gates } = setup();
+      const gate = gates.spawnGate(0)!;
+      // Simulate a resolved/synced objective whose reported value no longer changes
+      gates.gateProgress[0].objectives[0].current = 3;
+      gate.objectives[0].current = 3;
+      gates.updateGateProgress(gate.id, 'obj_1', 3);
+      expect(gate.completedAt).toBeNull();
+
+      gates.updateGateProgress(gate.id, 'obj_2', 100);
+      expect(gate.completedAt).toBe(BASE);
+      expect(gate.isActive).toBe(false);
     });
 
     it('completes the gate when every objective reaches its target', () => {
@@ -367,13 +490,30 @@ describe('useGatesStore', () => {
     });
 
     it('counts weekly completions from Monday of the current week', () => {
-      const { gates, habits } = setup();
+      const { gates, habits, hunter } = setup();
+      hunter.state.level = 5; // Weekly Trial requires level 5
       const h1 = createHabit(habits, 'Quest 1', 'Hard');
       habits.completeHabit(h1.id); // Monday this week
 
       vi.setSystemTime(BASE + 2 * 86_400_000); // Wednesday
       const gate = gates.spawnGate(4)!; // Weekly Trial: 20 quests, 1000 XP, 7-day streak
       // The weekly gate's period started Monday, so Monday's completion still counts
+      gates.checkGateProgress();
+      expect(gate.objectives[0].current).toBe(1);
+      expect(gate.objectives[1].current).toBe(50);
+    });
+
+    it('does not track progress for gates whose requirements are not met yet', () => {
+      const { gates, habits, hunter } = setup();
+      const gate = gates.spawnGate(4)!; // Weekly Trial requires level 5
+      const habit = createHabit(habits, 'Quest 1', 'Hard');
+      habits.completeHabit(habit.id);
+      gates.checkGateProgress();
+      expect(gate.objectives[0].current).toBe(0);
+      expect(gate.objectives[1].current).toBe(0);
+
+      // Once the hunter qualifies, the period's existing completions are counted
+      hunter.state.level = 5;
       gates.checkGateProgress();
       expect(gate.objectives[0].current).toBe(1);
       expect(gate.objectives[1].current).toBe(50);

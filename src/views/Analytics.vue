@@ -1,12 +1,26 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useHunterStore } from '../stores/hunter';
-import { useShadowsStore } from '../stores/shadows';
 import Card from '../components/ui/Card.vue';
 import Button from '../components/ui/Button.vue';
 import StatBar from '../components/ui/StatBar.vue';
-import { formatDate, startOfWeek, endOfWeek, startOfDay, isSameMonth } from '../utils/dates';
+import {
+  addDays,
+  dayDiff,
+  endOfMonth,
+  endOfWeek,
+  formatDate,
+  formatDayKey,
+  isSameMonth,
+  startOfDay,
+  startOfMonth,
+  startOfWeek,
+  startOfYear,
+} from '../utils/dates';
+import { toCsv } from '../utils/csv';
+import { getCompletionMeta } from '../utils/completions';
+import { currentTime } from '../composables/useClock';
 import type { StatType, QuestDifficulty } from '../types';
 import { DIFFICULTY_COLORS } from '../types';
 import { useDialog } from '../composables/useDialog';
@@ -20,19 +34,12 @@ function getDifficultyColorTemplate(difficulty: QuestDifficulty | undefined): st
 
 const habitsStore = useHabitsStore();
 const hunterStore = useHunterStore();
-const shadowsStore = useShadowsStore();
 
 const selectedPeriod = ref<'week' | 'month' | 'year' | 'all'>('month');
 const selectedStat = ref<StatType | 'all'>('all');
 const showExportModal = ref(false);
 const exportData = ref('');
 const exportDialogRef = ref<HTMLElement | null>(null);
-
-onMounted(() => {
-  habitsStore.load();
-  hunterStore.load();
-  shadowsStore.load();
-});
 
 const periodOptions = [
   { value: 'week', label: 'This Week' },
@@ -51,31 +58,32 @@ const statOptions = [
 ];
 
 const completionsInPeriod = computed(() => {
-  const now = Date.now();
+  const now = currentTime();
+  const today = new Date(now);
   let startTime: number;
-  
+
   switch (selectedPeriod.value) {
     case 'week':
-      startTime = startOfWeek().getTime();
+      startTime = startOfWeek(today).getTime();
       break;
     case 'month':
-      startTime = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+      startTime = startOfMonth(today).getTime();
       break;
     case 'year':
-      startTime = new Date(new Date().getFullYear(), 0, 1).getTime();
+      startTime = startOfYear(today).getTime();
       break;
     default:
       startTime = 0;
   }
-  
+
   return habitsStore.completions.filter(c => c.completedAt >= startTime && c.completedAt <= now);
 });
 
 const xpByStat = computed(() => {
   const stats: Record<StatType, number> = { STR: 0, AGI: 0, INT: 0, VIT: 0, SENSE: 0 };
   for (const c of completionsInPeriod.value) {
-    const habit = habitsStore.habits.find(h => h.id === c.habitId);
-    if (habit) stats[habit.stat] += c.xpGained;
+    const meta = getCompletionMeta(c, habitsStore.habits);
+    if (meta.stat) stats[meta.stat] += c.xpGained;
   }
   return stats;
 });
@@ -83,51 +91,43 @@ const xpByStat = computed(() => {
 const questsByDifficulty = computed(() => {
   const diffs: Record<string, number> = { Easy: 0, Normal: 0, Hard: 0, 'S-Rank': 0 };
   for (const c of completionsInPeriod.value) {
-    const habit = habitsStore.habits.find(h => h.id === c.habitId);
-    if (habit) diffs[habit.difficulty] = (diffs[habit.difficulty] || 0) + 1;
+    const meta = getCompletionMeta(c, habitsStore.habits);
+    if (meta.difficulty) diffs[meta.difficulty] = (diffs[meta.difficulty] || 0) + 1;
   }
   return diffs;
 });
 
 const currentStreak = computed(() => {
+  const completedDays = new Set(habitsStore.completions.map(c => formatDayKey(c.completedAt)));
   let streak = 0;
-  const today = startOfDay();
-  let checkDate = new Date(today);
-  
-  while (true) {
-    const dayStart = startOfDay(checkDate).getTime();
-    const dayEnd = dayStart + 86400000;
-    const hasCompletion = habitsStore.completions.some(c => 
-      c.completedAt >= dayStart && c.completedAt < dayEnd
-    );
-    if (hasCompletion) {
-      streak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else {
-      break;
-    }
+  let checkDate = startOfDay(new Date(currentTime()));
+
+  while (completedDays.has(formatDayKey(checkDate))) {
+    streak++;
+    checkDate = addDays(checkDate, -1);
   }
   return streak;
 });
 
 const longestStreak = computed(() => {
+  const dayStarts = [
+    ...new Set(
+      habitsStore.completions.map(c => startOfDay(new Date(c.completedAt)).getTime()),
+    ),
+  ].sort((a, b) => a - b);
+
   let maxStreak = 0;
   let current = 0;
-  const sorted = [...habitsStore.completions].sort((a, b) => a.completedAt - b.completedAt);
   let lastDate: number | null = null;
-  
-  for (const c of sorted) {
-    const date = startOfDay(new Date(c.completedAt)).getTime();
+
+  for (const date of dayStarts) {
     if (lastDate === null) {
       current = 1;
+    } else if (dayDiff(date, lastDate) === 1) {
+      current++;
     } else {
-      const diff = (date - lastDate) / 86400000;
-      if (diff === 1) {
-        current++;
-      } else if (diff > 1) {
-        maxStreak = Math.max(maxStreak, current);
-        current = 1;
-      }
+      maxStreak = Math.max(maxStreak, current);
+      current = 1;
     }
     lastDate = date;
   }
@@ -139,23 +139,50 @@ const totalXpInPeriod = computed(() =>
 );
 
 const avgXpPerDay = computed(() => {
-  const days = selectedPeriod.value === 'week' ? 7 : selectedPeriod.value === 'month' ? 30 : 365;
-  return Math.round(totalXpInPeriod.value / days);
+  const today = startOfDay(new Date(currentTime()));
+  let days: number;
+
+  switch (selectedPeriod.value) {
+    case 'week':
+      days = dayDiff(today.getTime(), startOfWeek(today).getTime()) + 1;
+      break;
+    case 'month':
+      days = dayDiff(today.getTime(), startOfMonth(today).getTime()) + 1;
+      break;
+    case 'year':
+      days = dayDiff(today.getTime(), startOfYear(today).getTime()) + 1;
+      break;
+    default: {
+      const timestamps = [
+        ...habitsStore.completions.map(c => c.completedAt),
+        ...habitsStore.habits.map(h => h.createdAt),
+      ];
+      if (timestamps.length === 0) {
+        days = 1;
+      } else {
+        const earliest = startOfDay(new Date(Math.min(...timestamps)));
+        days = dayDiff(today.getTime(), earliest.getTime()) + 1;
+      }
+    }
+  }
+
+  return Math.round(totalXpInPeriod.value / Math.max(1, days));
 });
 
 const xpVelocity = computed(() => {
-  const now = Date.now();
-  const weekAgo = now - 7 * 86400000;
-  const twoWeeksAgo = now - 14 * 86400000;
-  
+  const now = currentTime();
+  const today = new Date(now);
+  const thisWeekStart = startOfWeek(today).getTime();
+  const lastWeekStart = startOfWeek(addDays(today, -7)).getTime();
+
   const thisWeek = habitsStore.completions
-    .filter(c => c.completedAt >= weekAgo && c.completedAt <= now)
+    .filter(c => c.completedAt >= thisWeekStart && c.completedAt <= now)
     .reduce((sum, c) => sum + c.xpGained, 0);
-  
+
   const lastWeek = habitsStore.completions
-    .filter(c => c.completedAt >= twoWeeksAgo && c.completedAt < weekAgo)
+    .filter(c => c.completedAt >= lastWeekStart && c.completedAt < thisWeekStart)
     .reduce((sum, c) => sum + c.xpGained, 0);
-  
+
   return { thisWeek, lastWeek, change: thisWeek - lastWeek };
 });
 
@@ -174,14 +201,14 @@ function handleExport() {
       questsByDifficulty: questsByDifficulty.value,
     },
     completions: completionsInPeriod.value.map(c => {
-      const habit = habitsStore.habits.find(h => h.id === c.habitId);
+      const meta = getCompletionMeta(c, habitsStore.habits);
       return {
         date: formatDate(c.completedAt),
         xp: c.xpGained,
         streak: c.streakAtCompletion,
-        habit: habit?.name,
-        difficulty: habit?.difficulty,
-        stat: habit?.stat,
+        habit: meta.name,
+        difficulty: meta.difficulty,
+        stat: meta.stat,
       };
     }),
   };
@@ -192,17 +219,17 @@ function handleExport() {
 function exportCSV() {
   const headers = ['Date', 'Habit', 'Difficulty', 'Stat', 'XP', 'Streak'];
   const rows = completionsInPeriod.value.map(c => {
-    const habit = habitsStore.habits.find(h => h.id === c.habitId);
+    const meta = getCompletionMeta(c, habitsStore.habits);
     return [
       formatDate(c.completedAt),
-      habit?.name || 'Unknown',
-      habit?.difficulty || '',
-      habit?.stat || '',
+      meta.name,
+      meta.difficulty || '',
+      meta.stat || '',
       c.xpGained.toString(),
       c.streakAtCompletion.toString(),
     ];
   });
-  const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
+  const csv = toCsv([headers, ...rows]);
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -232,14 +259,14 @@ function generateWeeklyReport() {
       avgXpPerDay: avgXpPerDay.value,
     },
     completions: completionsInPeriod.value.map(c => {
-      const habit = habitsStore.habits.find(h => h.id === c.habitId);
+      const meta = getCompletionMeta(c, habitsStore.habits);
       return {
         date: formatDate(c.completedAt),
         xp: c.xpGained,
         streak: c.streakAtCompletion,
-        habit: habit?.name,
-        difficulty: habit?.difficulty,
-        stat: habit?.stat,
+        habit: meta.name,
+        difficulty: meta.difficulty,
+        stat: meta.stat,
       };
     }),
     stats: xpByStat.value,
@@ -271,34 +298,40 @@ useDialog({
 });
 
 const calendarWeeks = computed(() => {
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const now = new Date(currentTime());
+  const monthStart = startOfMonth(now);
+  const monthEnd = endOfMonth(now);
   const calendarStart = startOfWeek(monthStart);
   const calendarEnd = endOfWeek(monthEnd);
-  
+
+  const completionCounts: Record<string, number> = {};
+  for (const c of habitsStore.completions) {
+    const key = formatDayKey(c.completedAt);
+    completionCounts[key] = (completionCounts[key] || 0) + 1;
+  }
+
   const weeks: Date[][] = [];
   let currentWeek: Date[] = [];
   let current = new Date(calendarStart);
-  
+
   while (current <= calendarEnd) {
     currentWeek.push(new Date(current));
     if (current.getDay() === 6) {
       weeks.push(currentWeek);
       currentWeek = [];
     }
-    current = new Date(current.getTime() + 86400000);
+    current = addDays(current, 1);
   }
   if (currentWeek.length > 0) weeks.push(currentWeek);
-  
+
+  const todayKey = formatDayKey(now);
   return weeks.map(week => week.map(date => {
-    const dateStr = formatDate(date.getTime());
-    const completions = habitsStore.completions.filter(c => formatDate(c.completedAt) === dateStr).length;
+    const key = formatDayKey(date);
     return {
       date,
-      inMonth: isSameMonth(date, now),
-      isToday: date.toDateString() === new Date().toDateString(),
-      completions,
+      inMonth: isSameMonth(date, monthStart),
+      isToday: key === todayKey,
+      completions: completionCounts[key] || 0,
     };
   }));
 });
@@ -308,8 +341,15 @@ const recentCompletions = computed(() => {
     .sort((a, b) => b.completedAt - a.completedAt)
     .slice(0, 50)
     .map(c => {
-      const habit = habitsStore.habits.find(h => h.id === c.habitId);
-      return { ...c, habit };
+      const meta = getCompletionMeta(c, habitsStore.habits);
+      return {
+        ...c,
+        habit: {
+          name: meta.name,
+          difficulty: meta.difficulty,
+          stat: meta.stat,
+        },
+      };
     });
 });
 

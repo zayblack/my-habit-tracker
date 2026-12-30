@@ -14,10 +14,12 @@ import type {
   StatType,
 } from '../types';
 import type { SkillTreeState } from '../types/skills';
+import { getSkillById } from '../types/skills';
 import { DIFFICULTY_XP, RANK_ORDER } from '../types';
 import { calculateLevelFromXp, calculateRankFromXp } from './xp';
 
 export const BACKUP_VERSION = '1.0.0';
+const SUPPORTED_BACKUP_VERSIONS: readonly string[] = [BACKUP_VERSION];
 
 export interface BackupData {
   hunter: HunterState;
@@ -28,6 +30,8 @@ export interface BackupData {
   gateProgress: GateProgress[];
   gateKeys: GateKey[];
   skills: SkillTreeState;
+  /** Quest ids whose released shadows should stay opted out of extraction. */
+  dismissedShadowHabitIds: string[];
 }
 
 export interface BackupFile extends BackupData {
@@ -300,7 +304,7 @@ function parseHabitCompletion(
   if (seenIds.has(id)) fail(`${path}.id`, 'duplicates another completion id');
   seenIds.add(id);
 
-  return {
+  const completion: HabitCompletion = {
     id,
     habitId: requiredString(raw.habitId, `${path}.habitId`, LIMITS.idLength),
     completedAt: timestamp(raw.completedAt, `${path}.completedAt`),
@@ -310,6 +314,16 @@ function parseHabitCompletion(
       max: 1_000_000,
     }),
   };
+  if (raw.habitName !== undefined && raw.habitName !== null) {
+    completion.habitName = requiredString(raw.habitName, `${path}.habitName`, LIMITS.nameLength);
+  }
+  if (raw.difficulty !== undefined && raw.difficulty !== null) {
+    completion.difficulty = enumValue(raw.difficulty, DIFFICULTIES, `${path}.difficulty`);
+  }
+  if (raw.stat !== undefined && raw.stat !== null) {
+    completion.stat = enumValue(raw.stat, STATS, `${path}.stat`);
+  }
+  return completion;
 }
 
 // ---------------------------------------------------------------------------
@@ -570,22 +584,23 @@ function parseSkills(value: unknown, path: string): SkillTreeState {
   const unlockedSkills: string[] = [];
   rawUnlocked.forEach((item, index) => {
     const id = requiredString(item, `${path}.unlockedSkills[${index}]`, LIMITS.idLength);
+    if (!getSkillById(id)) {
+      fail(`${path}.unlockedSkills[${index}]`, `"${id}" is not a known skill id`);
+    }
     if (!seen.has(id)) {
       seen.add(id);
       unlockedSkills.push(id);
     }
   });
 
+  // Validate the point fields even though the values are re-derived from hunter state below.
+  pickInteger(raw.allocatedPoints, `${path}.allocatedPoints`, 0, { min: 0, max: 1_000_000 });
+  pickInteger(raw.availablePoints, `${path}.availablePoints`, 0, { min: 0, max: 1_000_000 });
+
   return {
     unlockedSkills,
-    allocatedPoints: pickInteger(raw.allocatedPoints, `${path}.allocatedPoints`, 0, {
-      min: 0,
-      max: 1_000_000,
-    }),
-    availablePoints: pickInteger(raw.availablePoints, `${path}.availablePoints`, 0, {
-      min: 0,
-      max: 1_000_000,
-    }),
+    allocatedPoints: 0,
+    availablePoints: 0,
   };
 }
 
@@ -597,6 +612,12 @@ function parseSkills(value: unknown, path: string): SkillTreeState {
 export function validateBackup(raw: unknown): BackupData {
   if (!isRecord(raw)) {
     throw new BackupValidationError('This file is not a Solo Leveling Habit Tracker backup.');
+  }
+  if (raw.version !== undefined && raw.version !== null) {
+    if (typeof raw.version !== 'string') fail('version', 'must be a string');
+    if (!SUPPORTED_BACKUP_VERSIONS.includes(raw.version)) {
+      fail('version', `"${raw.version}" is not supported (expected ${BACKUP_VERSION})`);
+    }
   }
   if (raw.hunter === undefined || raw.habits === undefined) {
     throw new BackupValidationError(
@@ -619,8 +640,13 @@ export function validateBackup(raw: unknown): BackupData {
   const completions: HabitCompletion[] = [];
   rawCompletions.forEach((item, index) => {
     const completion = parseHabitCompletion(item, `completions[${index}]`, seenCompletionIds);
-    // Drop completion records for quests that no longer exist (cleans up orphaned history).
-    if (habitIds.has(completion.habitId)) completions.push(completion);
+    // Drop legacy orphaned completion records without snapshots (cleans up old junk history),
+    // but keep completions for deleted quests when their quest details were snapshotted.
+    const hasSnapshot =
+      completion.habitName !== undefined ||
+      completion.difficulty !== undefined ||
+      completion.stat !== undefined;
+    if (habitIds.has(completion.habitId) || hasSnapshot) completions.push(completion);
   });
 
   const rawShadows =
@@ -646,10 +672,25 @@ export function validateBackup(raw: unknown): BackupData {
   const seenKeyIds = new Set<string>();
   const gateKeys = rawKeys.map((item, index) => parseGateKey(item, `gateKeys[${index}]`, seenKeyIds));
 
-  const skills =
+  const parsedSkills =
     raw.skills === undefined || raw.skills === null
       ? { unlockedSkills: [], allocatedPoints: 0, availablePoints: 0 }
       : parseSkills(raw.skills, 'skills');
+  // Reconcile skills with the hunter: allocated points are the sum of unlocked skill costs and
+  // available points always mirror the hunter's unallocated stat points.
+  const skills: SkillTreeState = {
+    unlockedSkills: parsedSkills.unlockedSkills,
+    allocatedPoints: parsedSkills.unlockedSkills.reduce(
+      (sum, id) => sum + (getSkillById(id)?.cost ?? 0),
+      0,
+    ),
+    availablePoints: hunter.statPoints,
+  };
+
+  const dismissedShadowHabitIds =
+    raw.dismissedShadowHabitIds === undefined || raw.dismissedShadowHabitIds === null
+      ? []
+      : parseStringList(raw.dismissedShadowHabitIds, 'dismissedShadowHabitIds', LIMITS.habits);
 
   return {
     hunter,
@@ -660,6 +701,7 @@ export function validateBackup(raw: unknown): BackupData {
     gateProgress,
     gateKeys,
     skills,
+    dismissedShadowHabitIds,
   };
 }
 

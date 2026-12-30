@@ -3,6 +3,10 @@ import { createPinia } from 'pinia';
 import router from './router';
 import App from './App.vue';
 import { usePwaStore } from './stores/pwa';
+import { initDayCutoff } from './composables/useDayCutoff';
+
+// Apply the saved day rollover hour before any store hydrates or computes "today"
+initDayCutoff();
 
 const app = createApp(App);
 const pinia = createPinia();

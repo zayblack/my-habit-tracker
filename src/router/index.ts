@@ -43,6 +43,11 @@ const router = createRouter({
       name: 'settings',
       component: () => import('../views/Settings.vue'),
     },
+    {
+      // Unknown paths (including stale deep links) fall back to the dashboard
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
+    },
   ],
 });
 

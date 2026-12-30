@@ -6,18 +6,22 @@ import {
   endOfDay,
   endOfMonth,
   endOfWeek,
+  formatDayKey,
   formatTimeAgo,
   generateId,
   getCompletionsThisWeek,
   getCompletionsToday,
+  getDayStartHour,
   getStreak,
   getWeekStreak,
   isSameMonth,
   isThisWeek,
   isToday,
+  setDayStartHour,
   startOfDay,
   startOfMonth,
   startOfWeek,
+  startOfYear,
   weekDiff,
 } from '../dates';
 
@@ -370,6 +374,88 @@ describe('formatTimeAgo', () => {
     expect(formatTimeAgo(now - 23 * 60 * 60_000)).toBe('23h ago');
     expect(formatTimeAgo(now - 24 * 60 * 60_000)).toBe('1d ago');
     expect(formatTimeAgo(now - 5 * 24 * 60 * 60_000)).toBe('5d ago');
+  });
+});
+
+describe('formatDayKey / startOfYear', () => {
+  it('formats a local YYYY-MM-DD key including the year', () => {
+    expect(formatDayKey(new Date(2026, 5, 15, 23, 59))).toBe('2026-06-15');
+    expect(formatDayKey(new Date(2026, 0, 5, 0, 1))).toBe('2026-01-05');
+    expect(formatDayKey(new Date(2025, 11, 31, 23, 59))).toBe('2025-12-31');
+    expect(formatDayKey(new Date(2026, 11, 31, 1))).not.toBe(formatDayKey(new Date(2025, 11, 31, 1)));
+    expect(formatDayKey(ts(2026, 6, 15, 0, 0))).toBe('2026-06-15');
+  });
+
+  it('startOfYear clamps to January 1st local midnight without mutating input', () => {
+    const input = new Date(2026, 5, 15, 12);
+    const start = startOfYear(input);
+    expect(start.getFullYear()).toBe(2026);
+    expect(start.getMonth()).toBe(0);
+    expect(start.getDate()).toBe(1);
+    expect(start.getHours()).toBe(0);
+    expect(input.getMonth()).toBe(5);
+  });
+});
+
+describe('configurable day rollover', () => {
+  afterEach(() => {
+    setDayStartHour(0);
+    vi.useRealTimers();
+  });
+
+  it('defaults to local midnight and clamps invalid hours', () => {
+    expect(getDayStartHour()).toBe(0);
+    expect(startOfDay(new Date(2026, 5, 15, 12))).toEqual(new Date(2026, 5, 15, 0, 0, 0, 0));
+
+    setDayStartHour(99);
+    expect(getDayStartHour()).toBe(23);
+    setDayStartHour(-5);
+    expect(getDayStartHour()).toBe(0);
+    setDayStartHour(Number.NaN);
+    expect(getDayStartHour()).toBe(0);
+  });
+
+  it('shifts day boundaries and day keys for times before the cutoff', () => {
+    setDayStartHour(4);
+    const late = new Date(2026, 5, 15, 2, 30);
+    expect(startOfDay(late)).toEqual(new Date(2026, 5, 14, 4, 0, 0, 0));
+    expect(endOfDay(late)).toEqual(new Date(2026, 5, 15, 3, 59, 59, 999));
+    expect(formatDayKey(late)).toBe('2026-06-14');
+
+    const afterCutoff = new Date(2026, 5, 15, 4, 0);
+    expect(startOfDay(afterCutoff)).toEqual(new Date(2026, 5, 15, 4, 0, 0, 0));
+    expect(endOfDay(afterCutoff)).toEqual(new Date(2026, 5, 16, 3, 59, 59, 999));
+    expect(formatDayKey(afterCutoff)).toBe('2026-06-15');
+  });
+
+  it('keeps late-night timestamps in the previous logical week, month and year', () => {
+    setDayStartHour(4);
+    // Monday Jun 15 2026 02:00 belongs to Sunday Jun 14, so its week starts Mon Jun 8
+    expect(startOfWeek(new Date(2026, 5, 15, 2))).toEqual(new Date(2026, 5, 8, 4));
+    expect(endOfWeek(new Date(2026, 5, 15, 2))).toEqual(new Date(2026, 5, 15, 3, 59, 59, 999));
+
+    // July 1 02:00 still belongs to June
+    expect(startOfMonth(new Date(2026, 6, 1, 2))).toEqual(new Date(2026, 5, 1, 4));
+    expect(endOfMonth(new Date(2026, 6, 1, 2))).toEqual(new Date(2026, 6, 1, 3, 59, 59, 999));
+
+    // Jan 1 2026 02:00 still belongs to 2025
+    expect(startOfYear(new Date(2026, 0, 1, 2))).toEqual(new Date(2025, 0, 1, 4));
+    expect(formatDayKey(new Date(2026, 0, 1, 2))).toBe('2025-12-31');
+  });
+
+  it('counts early-morning completions toward the previous logical day for streaks', () => {
+    setDayStartHour(4);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 16, 2, 0)); // logical Jun 15, 02:00
+    expect(isToday(new Date(2026, 5, 15, 20))).toBe(true);
+    expect(getStreak([ts(2026, 6, 15, 20), ts(2026, 6, 14, 20)])).toEqual({ current: 2, longest: 2 });
+  });
+
+  it('returns a day key that matches the logical date used by calendar views', () => {
+    setDayStartHour(4);
+    const monthStart = startOfMonth(new Date(2026, 6, 1, 2)); // logical June
+    expect(isSameMonth(monthStart, new Date(2026, 5, 1, 4))).toBe(true);
+    expect(formatDayKey(startOfDay(new Date(2026, 5, 15, 4)))).toBe('2026-06-15');
   });
 });
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useHabitsStore } from '../habits';
 import { DIFFICULTY_XP } from '../../types';
+import { setDayStartHour } from '../../utils/dates';
 
 // Monday 2026-06-15 12:00 local time. June has no DST transitions in the test timezone.
 const BASE = new Date(2026, 5, 15, 12, 0, 0).getTime();
@@ -44,6 +45,7 @@ describe('useHabitsStore', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    setDayStartHour(0);
   });
 
   describe('createHabit', () => {
@@ -428,7 +430,7 @@ describe('useHabitsStore', () => {
       expect(() => store.updateHabit('missing', { name: 'Nope' })).not.toThrow();
     });
 
-    it('deletes a habit together with its completion records', () => {
+    it('deletes a habit but keeps its snapshotted completion history', () => {
       const store = setup();
       const a = makeHabit(store, { name: 'A' });
       const b = makeHabit(store, { name: 'B' });
@@ -437,8 +439,27 @@ describe('useHabitsStore', () => {
 
       store.deleteHabit(a.id);
       expect(store.habits.map((h) => h.id)).toEqual([b.id]);
-      expect(store.completions.map((c) => c.habitId)).toEqual([b.id]);
-      expect(store.getHabitCompletions(a.id)).toEqual([]);
+      expect(store.completions.map((c) => c.habitId)).toEqual([a.id, b.id]);
+      const history = store.getHabitCompletions(a.id);
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ habitName: 'A', difficulty: 'Normal', stat: 'STR' });
+    });
+
+    it('drops legacy orphaned completions without a quest snapshot when deleting', () => {
+      const store = setup();
+      const habit = makeHabit(store);
+      store.completions = [
+        {
+          id: 'legacy',
+          habitId: habit.id,
+          completedAt: BASE,
+          xpGained: 25,
+          streakAtCompletion: 1,
+        },
+      ];
+
+      store.deleteHabit(habit.id);
+      expect(store.completions).toEqual([]);
     });
 
     it('returns sorted completion dates newest first', () => {
@@ -455,6 +476,130 @@ describe('useHabitsStore', () => {
         new Date(2026, 5, 16, 12).getTime(),
         new Date(2026, 5, 15, 12).getTime(),
       ]);
+    });
+  });
+
+  describe('configurable day rollover', () => {
+    it('keeps early-morning completions in the previous logical day until the cutoff hour', () => {
+      setDayStartHour(4);
+      const store = setup();
+      const habit = makeHabit(store);
+
+      goToDay(15, 23);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+
+      goToDay(16, 2);
+      expect(store.isHabitCompletedToday(habit.id)).toBe(true);
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      goToDay(16, 4, 1);
+      expect(store.isHabitCompletedToday(habit.id)).toBe(false);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+      expect(store.completions).toHaveLength(2);
+    });
+
+    it('rolls weekly quests over on the logical Monday after the cutoff', () => {
+      setDayStartHour(4);
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Weekly' });
+
+      goToDay(15, 2); // Monday 02:00 -> still logical Sunday of the previous week
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+      expect(store.isHabitCompletedThisWeek(habit.id)).toBe(true);
+
+      goToDay(15, 4, 1); // Monday 04:01 -> new logical week, previous week still keeps streak alive
+      expect(store.isHabitCompletedThisWeek(habit.id)).toBe(false);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+      expect(store.completions).toHaveLength(2);
+    });
+
+    it('counts yesterday before the cutoff when checking today', () => {
+      setDayStartHour(4);
+      vi.setSystemTime(new Date(2026, 5, 16, 2, 0));
+      const store = setup();
+      const habit = makeHabit(store);
+      store.completeHabit(habit.id); // logical Jun 15
+      expect(store.isHabitCompletedToday(habit.id)).toBe(true);
+      expect(store.todayCompletions).toBe(1);
+
+      goToDay(16, 4, 1); // logical Jun 16
+      store.habits = [...store.habits];
+      store.completions = [...store.completions];
+      expect(store.isHabitCompletedToday(habit.id)).toBe(false);
+      expect(store.todayCompletions).toBe(0);
+    });
+  });
+
+  describe('completion snapshots and shadow bonuses', () => {
+    it('records quest details on each completion so history survives edits and deletion', () => {
+      const store = setup();
+      const habit = makeHabit(store, { name: 'Study', difficulty: 'Hard', stat: 'INT' });
+      store.completeHabit(habit.id);
+
+      store.updateHabit(habit.id, { name: 'Deep Study', difficulty: 'Easy', stat: 'SENSE' });
+      const [completion] = store.completions;
+      expect(completion).toMatchObject({
+        habitId: habit.id,
+        habitName: 'Study',
+        difficulty: 'Hard',
+        stat: 'INT',
+        xpGained: 50,
+        streakAtCompletion: 1,
+      });
+    });
+
+    it('awards matching shadow XP bonuses on completion, projections and undo', async () => {
+      const store = setup();
+      const { useShadowsStore } = await import('../shadows');
+      const shadows = useShadowsStore();
+      const habit = makeHabit(store, { stat: 'STR' }); // 25 base XP
+      const intHabit = makeHabit(store, { name: 'Read', stat: 'INT' });
+
+      await shadows.load([
+        {
+          id: 'shadow-str',
+          habitId: 'other',
+          habitName: 'Push-ups',
+          stat: 'STR',
+          level: 5, // +10%
+          totalCompletions: 40,
+          extractedAt: BASE,
+          rank: 'D',
+        },
+      ]);
+
+      // 25 + 10% = 27.5 -> 27
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)?.xpReward).toBe(27);
+      // Non-matching stat is unaffected
+      expect(store.todayQuests.find((q) => q.habit.id === intHabit.id)?.xpReward).toBe(25);
+
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completions[0].xpGained).toBe(27);
+      // Undo reverses the boosted amount that was actually awarded
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 27 });
+    });
+
+    it('refuses a second completion when a shadow exists, as only one completion per period counts', async () => {
+      const store = setup();
+      const { useShadowsStore } = await import('../shadows');
+      const shadows = useShadowsStore();
+      const habit = makeHabit(store);
+      await shadows.load([
+        {
+          id: 's',
+          habitId: 'other',
+          habitName: 'Other',
+          stat: 'STR',
+          level: 1,
+          totalCompletions: 7,
+          extractedAt: BASE,
+          rank: 'E',
+        },
+      ]);
+
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 }); // 25 * 1.02 = 25.5 -> 25
+      expect(store.completeHabit(habit.id)).toBeNull();
+      expect(store.completions).toHaveLength(1);
     });
   });
 

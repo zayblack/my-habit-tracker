@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, computed, ref, type ComponentPublicInstance } from 'vue';
+import { computed, ref, type ComponentPublicInstance } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useHunterStore } from '../stores/hunter';
 import { useShadowsStore } from '../stores/shadows';
@@ -7,7 +7,9 @@ import Card from '../components/ui/Card.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
 import StatBar from '../components/ui/StatBar.vue';
 import Button from '../components/ui/Button.vue';
-import { formatDate, startOfDay, getStreak, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth, isToday } from '../utils/dates';
+import { formatDate, formatDayKey, startOfDay, getStreak, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth } from '../utils/dates';
+import { currentTime } from '../composables/useClock';
+import { getCompletionMeta } from '../utils/completions';
 import type { Habit, StatType } from '../types';
 import { STAT_COLORS, STAT_ICONS, STAT_LABELS } from '../types';
 
@@ -22,32 +24,17 @@ const selectedHabit = ref<Habit | null>(null);
 const viewMode = ref<ViewMode>('overview');
 const tabRefs = ref<HTMLButtonElement[]>([]);
 
-onMounted(() => {
-  habitsStore.load();
-  hunterStore.load();
-  shadowsStore.load();
-});
-
 const activeHabits = computed(() => habitsStore.habits.filter(h => h.isActive));
 const totalCompletions = computed(() => habitsStore.completions.length);
 
 const currentStreak = computed(() => {
+  const completedDays = new Set(habitsStore.completions.map(c => formatDayKey(c.completedAt)));
   let streak = 0;
-  const today = startOfDay();
-  let checkDate = new Date(today);
-  
-  while (true) {
-    const dayStart = startOfDay(checkDate).getTime();
-    const dayEnd = dayStart + 86400000;
-    const hasCompletion = habitsStore.completions.some(c => 
-      c.completedAt >= dayStart && c.completedAt < dayEnd
-    );
-    if (hasCompletion) {
-      streak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else {
-      break;
-    }
+  let checkDate = startOfDay(new Date(currentTime()));
+
+  while (completedDays.has(formatDayKey(checkDate))) {
+    streak++;
+    checkDate = addDays(checkDate, -1);
   }
   return streak;
 });
@@ -55,7 +42,7 @@ const currentStreak = computed(() => {
 const completionsByDate = computed(() => {
   const map: Record<string, number> = {};
   for (const c of habitsStore.completions) {
-    const date = formatDate(c.completedAt);
+    const date = formatDayKey(c.completedAt);
     map[date] = (map[date] || 0) + 1;
   }
   return map;
@@ -71,26 +58,26 @@ const habitStats = computed(() => {
   };
   
   for (const c of habitsStore.completions) {
-    const habit = habitsStore.habits.find(h => h.id === c.habitId);
-    if (habit) {
-      stats[habit.stat].completions++;
-      stats[habit.stat].xp += c.xpGained;
+    const meta = getCompletionMeta(c, habitsStore.habits);
+    if (meta.stat) {
+      stats[meta.stat].completions++;
+      stats[meta.stat].xp += c.xpGained;
     }
   }
   return stats;
 });
 
 const calendarWeeks = computed(() => {
-  const now = new Date();
+  const now = new Date(currentTime());
   const monthStart = startOfMonth(now);
   const monthEnd = endOfMonth(now);
   const calendarStart = startOfWeek(monthStart);
   const calendarEnd = endOfWeek(monthEnd);
-  
+
   const weeks: Date[][] = [];
   let currentWeek: Date[] = [];
   let current = new Date(calendarStart);
-  
+
   while (current <= calendarEnd) {
     currentWeek.push(new Date(current));
     if (current.getDay() === 6) {
@@ -100,15 +87,15 @@ const calendarWeeks = computed(() => {
     current = addDays(current, 1);
   }
   if (currentWeek.length > 0) weeks.push(currentWeek);
-  
+
+  const todayKey = formatDayKey(now);
   return weeks.map(week => week.map(date => {
-    const dateStr = formatDate(date.getTime());
-    const completions = completionsByDate.value[dateStr] || 0;
+    const key = formatDayKey(date);
     return {
       date,
-      inMonth: isSameMonth(date, now),
-      isToday: isToday(date),
-      completions,
+      inMonth: isSameMonth(date, monthStart),
+      isToday: key === todayKey,
+      completions: completionsByDate.value[key] || 0,
     };
   }));
 });
@@ -121,6 +108,8 @@ const habitCompletions = computed(() =>
 );
 
 const habitStreak = computed(() => {
+  // Subscribe to the shared clock so streaks roll over at midnight
+  currentTime();
   if (!selectedHabit.value) return { current: 0, longest: 0 };
   const dates = habitsStore.completions
     .filter(c => c.habitId === selectedHabit.value!.id)

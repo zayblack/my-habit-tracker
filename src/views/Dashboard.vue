@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue';
-import { useHunterStore } from '../stores/hunter';
+import { computed, ref } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useShadowsStore } from '../stores/shadows';
-import { usePersistence } from '../stores/persistence';
 import LevelDisplay from '../components/stats/LevelDisplay.vue';
 import StatBars from '../components/stats/StatBars.vue';
 import HabitCard from '../components/habits/HabitCard.vue';
@@ -12,31 +10,11 @@ import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import type { Habit, QuestDifficulty, QuestFrequency, StatType } from '../types';
 
-const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
-const persistence = usePersistence();
 
 const showHabitForm = ref(false);
 const editingHabit = ref<Habit | null>(null);
-
-async function initialize() {
-  await Promise.all([
-    hunterStore.load(),
-    habitsStore.load(),
-    shadowsStore.load(),
-  ]);
-  
-  // Load persisted data
-  const data = await persistence.loadAll();
-  if (data.hunter) hunterStore.load(data.hunter);
-  if (data.habits.length) habitsStore.load(data.habits, data.completions);
-  if (data.shadows.length) shadowsStore.load(data.shadows);
-}
-
-onMounted(() => {
-  initialize();
-});
 
 const todayQuests = computed(() => habitsStore.todayQuests);
 const incompleteQuests = computed(() => todayQuests.value.filter(q => !q.completedToday));
@@ -50,16 +28,13 @@ function handleNewQuestClick() {
   openHabitForm();
 }
 
-async function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
+function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
   if (editingHabit.value) {
     habitsStore.updateHabit(editingHabit.value.id, habitData);
   } else {
     habitsStore.createHabit(habitData);
   }
-  await persistence.saveAll({
-    habits: habitsStore.habits,
-    completions: habitsStore.completions,
-  });
+  // Persistence is handled by the app-level debounced autosave
 }
 </script>
 

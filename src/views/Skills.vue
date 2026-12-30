@@ -2,7 +2,6 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useSkillsStore } from '../stores/skills';
 import { useHunterStore } from '../stores/hunter';
-import { usePersistence } from '../stores/persistence';
 import SkillTree from '../components/skills/SkillTree.vue';
 import SkillPanel from '../components/skills/SkillPanel.vue';
 import Card from '../components/ui/Card.vue';
@@ -12,7 +11,6 @@ import { useDialog } from '../composables/useDialog';
 
 const skillsStore = useSkillsStore();
 const hunterStore = useHunterStore();
-const persistence = usePersistence();
 
 const selectedBranch = ref<SkillBranch>('STR');
 const showDetails = ref<Skill | null>(null);
@@ -55,15 +53,8 @@ const branchColors: Record<SkillBranch, string> = {
   SENSE: '#a855f7',
 };
 
-onMounted(async () => {
+onMounted(() => {
   desktopQuery.addEventListener('change', handleDesktopChange);
-  await Promise.all([
-    skillsStore.load(),
-    hunterStore.load(),
-  ]);
-
-  const data = await persistence.loadAll();
-  if (data.hunter) hunterStore.load(data.hunter);
 });
 
 onUnmounted(() => {

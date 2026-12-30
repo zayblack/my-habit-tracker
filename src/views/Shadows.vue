@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted, computed } from 'vue';
-import { useShadowsStore } from '../stores/shadows';
+import { computed } from 'vue';
+import { SHADOW_MAX_LEVEL, useShadowsStore } from '../stores/shadows';
 import { useHabitsStore } from '../stores/habits';
-import { usePersistence } from '../stores/persistence';
 import ShadowArmy from '../components/shadows/ShadowArmy.vue';
 import Card from '../components/ui/Card.vue';
 import Button from '../components/ui/Button.vue';
@@ -11,44 +10,22 @@ import { STAT_COLORS, STAT_ICONS } from '../types';
 
 const shadowsStore = useShadowsStore();
 const habitsStore = useHabitsStore();
-const persistence = usePersistence();
 
-onMounted(async () => {
-  await Promise.all([
-    shadowsStore.load(),
-    habitsStore.load(),
-  ]);
-  
-  // Check for new shadows to extract
-  for (const habit of habitsStore.habits) {
-    if (habit.currentStreak >= 7 && habit.currentStreak % 7 === 0) {
-      const existing = shadowsStore.shadows.find(s => s.habitId === habit.id);
-      if (!existing) {
-        shadowsStore.extractShadow(habit);
-      }
-    }
-  }
-  
-  await persistence.saveAll({
-    shadows: shadowsStore.shadows,
-  });
-});
-
+// Only unshadowed, non-released quests with an active 7+ day streak are offered for extraction.
+// Actual extraction happens on explicit user action (here or on the 7-day completion milestone).
 const extractableHabits = computed(() => {
-  return habitsStore.habits.filter(habit => 
-    habit.currentStreak >= 7 && 
-    habit.currentStreak % 7 === 0 &&
-    !shadowsStore.shadows.some(s => s.habitId === habit.id)
-  );
+  return habitsStore.habits.filter(habit => shadowsStore.canExtract(habit));
 });
 
 function extractAll() {
   for (const habit of extractableHabits.value) {
     shadowsStore.extractShadow(habit);
   }
-  persistence.saveAll({
-    shadows: shadowsStore.shadows,
-  });
+  // Persistence is handled by the app-level debounced autosave
+}
+
+function extractionLevel(streak: number): number {
+  return Math.min(SHADOW_MAX_LEVEL, Math.max(1, Math.floor(streak / 7)));
 }
 </script>
 
@@ -97,7 +74,7 @@ function extractAll() {
               <p class="font-cinzel text-hunter-text truncate">{{ habit.name }}</p>
               <p class="text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} day streak • {{ habit.completions.length }} completions</p>
             </div>
-            <span class="text-xs font-mono text-hunter-gold">LV. {{ Math.floor(habit.currentStreak / 7) }}</span>
+            <span class="text-xs font-mono text-hunter-gold">LV. {{ extractionLevel(habit.currentStreak) }}</span>
           </div>
         </div>
       </Card>
@@ -129,7 +106,7 @@ function extractAll() {
             <span class="flex-shrink-0 w-6 h-6 rounded-full bg-hunter-red/20 text-hunter-red flex items-center justify-center text-xs font-bold">3</span>
             <div>
               <p class="font-mono text-hunter-text mb-1">Strengthen your army</p>
-              <p>Shadows level up every 7 days of continued streaks. Higher rank shadows provide greater bonuses.</p>
+              <p>Shadows level up every 7 days of continued streaks, and each level grants +2% XP to quests of its stat (up to +20% per shadow). Spend stat points to Strengthen a shadow further.</p>
             </div>
           </div>
           

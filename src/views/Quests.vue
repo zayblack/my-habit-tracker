@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useHabitsStore } from '../stores/habits';
-import { usePersistence } from '../stores/persistence';
 import HabitForm from '../components/habits/HabitForm.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
@@ -11,7 +10,6 @@ import { STAT_ICONS, STAT_COLORS, STAT_LABELS } from '../types';
 import { useDialog } from '../composables/useDialog';
 
 const habitsStore = useHabitsStore();
-const persistence = usePersistence();
 
 const showHabitForm = ref(false);
 const editingHabit = ref<Habit | null>(null);
@@ -20,10 +18,6 @@ const deleteDialogRef = ref<HTMLElement | null>(null);
 const filterDifficulty = ref<QuestDifficulty | 'All'>('All');
 const filterFrequency = ref<QuestFrequency | 'All'>('All');
 const filterStat = ref<StatType | 'All'>('All');
-
-onMounted(() => {
-  habitsStore.load();
-});
 
 const filteredHabits = computed(() => {
   return habitsStore.habits.filter(habit => {
@@ -49,16 +43,13 @@ function handleNewQuestClick() {
   openHabitForm();
 }
 
-async function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
+function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
   if (editingHabit.value) {
     habitsStore.updateHabit(editingHabit.value.id, habitData);
   } else {
     habitsStore.createHabit(habitData);
   }
-  await persistence.saveAll({
-    habits: habitsStore.habits,
-    completions: habitsStore.completions,
-  });
+  // Persistence is handled by the app-level debounced autosave
 }
 
 function requestDelete(habit: Habit) {
@@ -72,10 +63,6 @@ function cancelDelete() {
 function confirmDelete() {
   if (!habitToDelete.value) return;
   habitsStore.deleteHabit(habitToDelete.value.id);
-  persistence.saveAll({
-    habits: habitsStore.habits,
-    completions: habitsStore.completions,
-  });
   habitToDelete.value = null;
 }
 
@@ -87,10 +74,6 @@ useDialog({
 
 function handleToggleActive(habitId: string) {
   habitsStore.toggleHabitActive(habitId);
-  persistence.saveAll({
-    habits: habitsStore.habits,
-    completions: habitsStore.completions,
-  });
 }
 </script>
 

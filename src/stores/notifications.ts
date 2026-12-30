@@ -44,7 +44,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       data: { skillName },
     }),
     system: (title: string, message: string, data?: Record<string, unknown>) => ({
-      type: 'quest_complete' as const,
+      type: 'system' as const,
       title,
       message,
       data: data || {},

@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { onMounted, computed, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useGatesStore } from '../stores/gates';
 import { useHunterStore } from '../stores/hunter';
-import { useHabitsStore } from '../stores/habits';
-import { usePersistence } from '../stores/persistence';
 import Card from '../components/ui/Card.vue';
 import Button from '../components/ui/Button.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
@@ -13,30 +11,16 @@ import ObjectiveRow from '../components/gates/ObjectiveRow.vue';
 import type { Gate, GateType, GateReward } from '../types';
 import { getTypeIcon } from '../types/gates';
 import { useDialog } from '../composables/useDialog';
+import { currentTime, refreshClock } from '../composables/useClock';
 
 const gatesStore = useGatesStore();
 const hunterStore = useHunterStore();
-const habitsStore = useHabitsStore();
-const persistence = usePersistence();
 
 const selectedType = ref<'All' | GateType>('All');
 const showGateDetail = ref<Gate | null>(null);
 const dialogRef = ref<HTMLElement | null>(null);
 
 const types: ('All' | GateType)[] = ['All', 'daily', 'weekly', 'special', 'boss'];
-
-onMounted(async () => {
-  await Promise.all([
-    gatesStore.load(),
-    hunterStore.load(),
-    habitsStore.load(),
-  ]);
-  
-  const data = await persistence.loadAll();
-  if (data.hunter) hunterStore.load(data.hunter);
-  
-  gatesStore.initializeGates();
-});
 
 const filteredGates = computed(() => {
   let gates = gatesStore.activeGates;
@@ -72,9 +56,20 @@ function closeGateDetail() {
 }
 
 function enterGate(gate: Gate) {
-  if (!gatesStore.canEnterGate(gate)) return;
-  // Objectives progress automatically as quests are completed — entering just opens the hunt
-  closeGateDetail();
+  if (gatesStore.enterGate(gate.id)) {
+    closeGateDetail();
+  } else {
+    // Requirements/cooldown may have changed since render; force a fresh evaluation
+    refreshClock();
+  }
+}
+
+function useSpecialGateKey() {
+  gatesStore.useGateKeyForSpecial();
+}
+
+function summonBossGate() {
+  gatesStore.spawnBossGate();
 }
 
 function claimRewards(gate: Gate) {
@@ -142,6 +137,31 @@ function getRewardIcon(type: GateReward['type']): string {
         </div>
       </header>
 
+      <!-- Summon Actions -->
+      <Card v-if="gatesStore.canUseSpecialKey || gatesStore.canSummonBossGate" padding="md" class="border-hunter-border/50">
+        <div class="flex flex-wrap items-center gap-3">
+          <Button
+            v-if="gatesStore.canUseSpecialKey"
+            variant="gold"
+            size="sm"
+            @click="useSpecialGateKey"
+          >
+            <span aria-hidden="true" class="mr-1.5">🔑</span>
+            Use Gate Key ({{ gatesStore.totalGateKeys }})
+          </Button>
+          <Button
+            v-if="gatesStore.canSummonBossGate"
+            variant="danger"
+            size="sm"
+            @click="summonBossGate"
+          >
+            <span aria-hidden="true" class="mr-1.5">👑</span>
+            Enter Boss Gate
+          </Button>
+          <p class="text-hunter-textMuted text-xs font-mono">Spend a key to open a special gate, or challenge the boss when you qualify.</p>
+        </div>
+      </Card>
+
       <!-- Type Filter -->
       <Card padding="md" class="border-hunter-border/50">
         <div class="flex flex-wrap gap-2">
@@ -183,7 +203,7 @@ function getRewardIcon(type: GateReward['type']): string {
           :key="gate.id"
           :gate="gate"
           :progress-percent="getProgressPercent(gate)"
-          :time-remaining="gate.expiresAt - Date.now()"
+          :time-remaining="gate.expiresAt - currentTime()"
           :can-enter="gatesStore.canEnterGate(gate)"
           @click="openGateDetail(gate)"
           @enter="enterGate(gate)"
@@ -275,8 +295,8 @@ function getRewardIcon(type: GateReward['type']): string {
               <h4 class="font-cinzel text-hunter-gold text-sm mb-3 uppercase tracking-wider">Rewards</h4>
               <div class="flex flex-wrap gap-2">
                 <div
-                  v-for="reward in showGateDetail.rewards"
-                  :key="reward.type"
+                  v-for="(reward, index) in showGateDetail.rewards"
+                  :key="`${reward.type}-${index}`"
                   class="px-3 py-2 bg-hunter-bg border border-hunter-border/50 rounded-lg flex items-center gap-2"
                 >
                   <span class="text-lg" aria-hidden="true">{{ getRewardIcon(reward.type) }}</span>
@@ -291,7 +311,7 @@ function getRewardIcon(type: GateReward['type']): string {
                 <span class="text-2xl" aria-hidden="true">⏳</span>
                 <div>
                   <p class="font-cinzel text-hunter-gold text-sm">Time Remaining</p>
-                  <p class="font-mono text-hunter-text">{{ formatTimeRemaining(showGateDetail.expiresAt - Date.now()) }}</p>
+                  <p class="font-mono text-hunter-text">{{ formatTimeRemaining(showGateDetail.expiresAt - currentTime()) }}</p>
                 </div>
               </div>
             </div>

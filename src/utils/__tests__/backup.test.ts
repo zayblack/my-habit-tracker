@@ -62,6 +62,33 @@ describe('validateBackup / parseBackup', () => {
     expect(data.gateProgress).toEqual([]);
     expect(data.gateKeys).toEqual([]);
     expect(data.skills).toEqual({ unlockedSkills: [], allocatedPoints: 0, availablePoints: 0 });
+    expect(data.dismissedShadowHabitIds).toEqual([]);
+  });
+
+  it('accepts the current backup version and rejects unsupported or malformed versions', () => {
+    expect(validateBackup(rawBackup({ version: BACKUP_VERSION })).hunter.level).toBe(1);
+
+    expectValidationError(
+      () => validateBackup(rawBackup({ version: '2.0.0' })),
+      /version "2\.0\.0" is not supported/,
+    );
+    expectValidationError(() => validateBackup(rawBackup({ version: 1 })), /version must be a string/);
+  });
+
+  it('validates and deduplicates released shadow quest ids', () => {
+    const data = validateBackup(
+      rawBackup({ dismissedShadowHabitIds: ['habit-1', 'habit-1', 'habit-2'] }),
+    );
+    expect(data.dismissedShadowHabitIds).toEqual(['habit-1', 'habit-2']);
+
+    expectValidationError(
+      () => validateBackup(rawBackup({ dismissedShadowHabitIds: 'habit-1' })),
+      /dismissedShadowHabitIds must be an array/,
+    );
+    expectValidationError(
+      () => validateBackup(rawBackup({ dismissedShadowHabitIds: [''] })),
+      /dismissedShadowHabitIds\[0\] must not be empty/,
+    );
   });
 
   it('always derives level, XP-into-level and rank from totalXp', () => {
@@ -251,7 +278,7 @@ describe('validateBackup / parseBackup', () => {
       expect(data.completions).toEqual([validCompletion()]);
     });
 
-    it('drops completion records for quests that no longer exist', () => {
+    it('drops legacy orphaned completions without quest snapshots', () => {
       const data = validateBackup(
         rawBackup({
           habits: [rawHabit()],
@@ -262,6 +289,62 @@ describe('validateBackup / parseBackup', () => {
         }),
       );
       expect(data.completions.map((c) => c.id)).toEqual(['completion-1']);
+    });
+
+    it('keeps completions for deleted quests when quest snapshots are present', () => {
+      const snapshot = { habitName: 'Old Quest', difficulty: 'Hard', stat: 'INT' };
+      const data = validateBackup(
+        rawBackup({
+          habits: [],
+          completions: [validCompletion({ habitId: 'deleted-habit', ...snapshot })],
+        }),
+      );
+      expect(data.completions).toEqual([validCompletion({ habitId: 'deleted-habit', ...snapshot })]);
+    });
+
+    it('validates snapshot fields and ignores explicit nulls', () => {
+      const data = validateBackup(
+        rawBackup({
+          habits: [rawHabit()],
+          completions: [
+            validCompletion({ habitName: null, difficulty: null, stat: null }),
+            validCompletion({ id: 'c2', habitName: 'Quest', difficulty: 'Easy', stat: 'VIT' }),
+          ],
+        }),
+      );
+      expect(data.completions[0]).toEqual(validCompletion());
+      expect(data.completions[1]).toMatchObject({ habitName: 'Quest', difficulty: 'Easy', stat: 'VIT' });
+
+      expectValidationError(
+        () =>
+          validateBackup(
+            rawBackup({
+              habits: [rawHabit()],
+              completions: [validCompletion({ difficulty: 'Impossible' })],
+            }),
+          ),
+        /completions\[0\]\.difficulty/,
+      );
+      expectValidationError(
+        () =>
+          validateBackup(
+            rawBackup({
+              habits: [rawHabit()],
+              completions: [validCompletion({ stat: 'LUCK' })],
+            }),
+          ),
+        /completions\[0\]\.stat/,
+      );
+      expectValidationError(
+        () =>
+          validateBackup(
+            rawBackup({
+              habits: [rawHabit()],
+              completions: [validCompletion({ habitName: '' })],
+            }),
+          ),
+        /completions\[0\]\.habitName/,
+      );
     });
 
     it('rejects duplicate completion ids even if one is orphaned', () => {
@@ -476,9 +559,34 @@ describe('validateBackup / parseBackup', () => {
       );
       expect(data.skills).toEqual({
         unlockedSkills: ['iron_will', 'body_hardening'],
-        allocatedPoints: 0,
+        allocatedPoints: 2, // iron_will (1) + body_hardening (1)
         availablePoints: 0,
       });
+    });
+
+    it('reconciles allocated and available points with the hunter state', () => {
+      const data = validateBackup(
+        rawBackup({
+          hunter: { totalXp: 0, stats: { ...STATS }, statPoints: 4 },
+          skills: {
+            unlockedSkills: ['iron_will', 'juggernaut'], // costs 1 + 2
+            allocatedPoints: 99,
+            availablePoints: 999,
+          },
+        }),
+      );
+      expect(data.skills).toEqual({
+        unlockedSkills: ['iron_will', 'juggernaut'],
+        allocatedPoints: 3,
+        availablePoints: 4,
+      });
+    });
+
+    it('rejects unknown skill ids', () => {
+      expectValidationError(
+        () => validateBackup(rawBackup({ skills: { unlockedSkills: ['iron_will', 'not_a_skill'] } })),
+        /skills\.unlockedSkills\[1\].*not a known skill id/,
+      );
     });
 
     it('rejects malformed skills data', () => {
@@ -508,6 +616,7 @@ describe('createBackup', () => {
     gateProgress: [],
     gateKeys: [],
     skills: { unlockedSkills: ['iron_will'], allocatedPoints: 1, availablePoints: 0 },
+    dismissedShadowHabitIds: [],
   };
 
   it('wraps data with a version and exportedAt timestamp', () => {

@@ -81,13 +81,17 @@ function handleComplete() {
       );
     }
     
-    // Check for shadow extraction
+    // Sync an existing shadow's level/rank, or extract a new one on 7-day milestones
     const habit = habitsStore.habits.find(h => h.id === props.habit.id);
-    if (habit && habit.currentStreak >= 7 && habit.currentStreak % 7 === 0) {
-      const shadow = shadowsStore.extractShadow(habit);
-      if (shadow) {
-        notificationsStore.shadowExtracted(shadow.habitName, shadow.rank);
-        sfx.play.shadowExtract();
+    if (habit) {
+      if (shadowsStore.hasShadow(habit.id)) {
+        shadowsStore.syncShadowForHabit(habit);
+      } else if (habit.currentStreak >= 7 && habit.currentStreak % 7 === 0) {
+        const shadow = shadowsStore.extractShadow(habit);
+        if (shadow) {
+          notificationsStore.shadowExtracted(shadow.habitName, shadow.rank);
+          sfx.play.shadowExtract();
+        }
       }
     }
   }
@@ -102,11 +106,12 @@ function handleUncomplete() {
     hunterStore.removeXp(result.xpLost);
   }
 
-  // If the streak dropped below what was needed for the shadow, remove it
+  // If the streak dropped below what was needed for the shadow, remove it without opting the
+  // quest out of future extraction (only an explicit Release banishes a shadow for good).
   const habit = habitsStore.habits.find(h => h.id === props.habit.id);
   const shadow = shadowsStore.shadows.find(s => s.habitId === props.habit.id);
   if (habit && shadow && habit.currentStreak < shadow.level * 7) {
-    shadowsStore.dismissShadow(shadow.id);
+    shadowsStore.removeShadow(shadow.id);
   }
 
   notificationsStore.show(
@@ -177,22 +182,13 @@ function handleUncomplete() {
         
         <div class="flex items-center gap-2">
           <Button
-            v-if="!completedToday || !isTodayQuest"
             size="md"
-            variant="primary"
+            :variant="completedToday ? 'secondary' : 'primary'"
             @click="completedToday ? handleUncomplete() : handleComplete()"
-            :class="completedToday ? 'animate-xp-gain' : ''"
             :aria-label="completedToday ? `Undo completing ${habit.name}` : `Complete ${habit.name}`"
           >
             {{ completedToday ? 'Undo' : 'Complete' }}
           </Button>
-          
-          <div v-else class="flex items-center gap-2 text-hunter-primary">
-            <svg class="w-5 h-5 animate-pulse" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
-            </svg>
-            <span class="text-sm font-mono">Completed</span>
-          </div>
         </div>
       </div>
       

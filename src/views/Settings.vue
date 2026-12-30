@@ -9,10 +9,13 @@ import { usePersistence } from '../stores/persistence';
 import { useNotificationsStore } from '../stores/notifications';
 import { usePwaStore } from '../stores/pwa';
 import { BackupValidationError, createBackup, parseBackup } from '../utils/backup';
+import type { BackupData } from '../utils/backup';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
 import { useDialog } from '../composables/useDialog';
+import { useSFX } from '../composables/useSFX';
+import { useDayCutoff } from '../composables/useDayCutoff';
 
 const hunterStore = useHunterStore();
 const habitsStore = useHabitsStore();
@@ -22,6 +25,40 @@ const skillsStore = useSkillsStore();
 const persistence = usePersistence();
 const notificationsStore = useNotificationsStore();
 const pwaStore = usePwaStore();
+const sfx = useSFX();
+const sfxConfig = ref(sfx.getConfig());
+const { dayStartHour, setDayCutoff } = useDayCutoff();
+
+function formatHourLabel(hour: number): string {
+  if (hour === 0) return '12:00 AM (midnight)';
+  if (hour === 12) return '12:00 PM (noon)';
+  return hour < 12 ? `${hour}:00 AM` : `${hour - 12}:00 PM`;
+}
+
+const dayHourOptions = Array.from({ length: 24 }, (_, hour) => ({
+  value: hour,
+  label: formatHourLabel(hour),
+}));
+
+function updateDayCutoff(event: Event) {
+  setDayCutoff(Number((event.target as HTMLSelectElement).value));
+  // Spawn/refresh daily and weekly gates for the new logical day
+  gatesStore.initializeGates();
+}
+
+function toggleSfx() {
+  const enabled = !sfxConfig.value.enabled;
+  sfxConfig.value.enabled = enabled;
+  sfx.setConfig({ enabled });
+  if (enabled) sfx.play.click();
+}
+
+function updateSfxVolume(event: Event) {
+  const volume = Number((event.target as HTMLInputElement).value);
+  if (!Number.isFinite(volume)) return;
+  sfxConfig.value.volume = Math.max(0, Math.min(1, volume));
+  sfx.setConfig({ volume: sfxConfig.value.volume });
+}
 
 const showResetConfirm = ref(false);
 const showExportModal = ref(false);
@@ -30,6 +67,8 @@ const exportDialogRef = ref<HTMLElement | null>(null);
 const exportData = ref('');
 const importError = ref('');
 const importing = ref(false);
+const pendingImport = ref<BackupData | null>(null);
+const importDialogRef = ref<HTMLElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
 
 const MAX_IMPORT_MB = 5;
@@ -55,6 +94,7 @@ function handleExport() {
     habits: habitsStore.habits,
     completions: habitsStore.completions,
     shadows: shadowsStore.shadows,
+    dismissedShadowHabitIds: shadowsStore.getPersistedDismissedHabitIds(),
     gates: gatesData.gates,
     gateProgress: gatesData.progress,
     gateKeys: gatesData.keys,
@@ -85,11 +125,27 @@ async function handleImport(event: Event) {
   importing.value = true;
   try {
     const text = await file.text();
-    const data = parseBackup(text);
+    // Validate first, then ask for confirmation before replacing any existing data
+    pendingImport.value = parseBackup(text);
+  } catch (err) {
+    importError.value =
+      err instanceof BackupValidationError
+        ? `Import failed: ${err.message}`
+        : 'Import failed: could not read that file.';
+  } finally {
+    importing.value = false;
+  }
+}
 
+async function confirmImport() {
+  const data = pendingImport.value;
+  if (!data) return;
+
+  importing.value = true;
+  try {
     await hunterStore.load(data.hunter);
     await habitsStore.load(data.habits, data.completions);
-    await shadowsStore.load(data.shadows);
+    await shadowsStore.load(data.shadows, data.dismissedShadowHabitIds);
     gatesStore.load({
       gates: data.gates,
       progress: data.gateProgress,
@@ -103,23 +159,28 @@ async function handleImport(event: Event) {
       habits: habitsStore.habits,
       completions: habitsStore.completions,
       shadows: shadowsStore.shadows,
+      dismissedShadowHabitIds: shadowsStore.getPersistedDismissedHabitIds(),
       gates: gatesData.gates,
       gateProgress: gatesData.progress,
       gateKeys: gatesData.keys,
       skills: skillsStore.getPersistedState(),
     });
 
+    pendingImport.value = null;
+    importError.value = '';
     notificationsStore.show('system', 'Backup Restored', 'Your hunter data has been imported.');
     // Give the toast a moment to render before reloading into the restored state
     window.setTimeout(() => window.location.reload(), 500);
-  } catch (err) {
-    importError.value =
-      err instanceof BackupValidationError
-        ? `Import failed: ${err.message}`
-        : 'Import failed: could not read that file.';
+  } catch {
+    pendingImport.value = null;
+    importError.value = 'Import failed: could not save the restored data.';
   } finally {
     importing.value = false;
   }
+}
+
+function cancelImport() {
+  pendingImport.value = null;
 }
 
 function downloadExport() {
@@ -153,13 +214,21 @@ useDialog({
   onClose: closeExportModal,
 });
 
+useDialog({
+  open: () => pendingImport.value !== null,
+  dialogRef: importDialogRef,
+  onClose: cancelImport,
+});
+
 async function handleReset() {
   await persistence.clearAll();
   hunterStore.resetHunter();
   habitsStore.habits = [];
   habitsStore.completions = [];
   shadowsStore.shadows = [];
+  shadowsStore.dismissedHabitIds = [];
   gatesStore.load({ gates: [], progress: [], keys: [] });
+  gatesStore.initializeGates();
   skillsStore.resetSkills();
   showResetConfirm.value = false;
   importError.value = '';
@@ -345,6 +414,77 @@ async function installPWA() {
         </div>
       </Card>
       
+      <!-- Sound Preferences -->
+      <Card padding="lg">
+        <h2 class="font-cinzel text-hunter-gold text-xl mb-4">Sound &amp; Accessibility</h2>
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-4 p-4 bg-hunter-bg border border-hunter-border rounded-xl">
+            <div>
+              <p id="sfx-toggle-label" class="font-mono text-hunter-text">Sound Effects</p>
+              <p class="text-hunter-textMuted text-sm">Chimes for completions, level ups, and shadow extraction (saved on this device)</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="sfxConfig.enabled"
+              aria-labelledby="sfx-toggle-label"
+              @click="toggleSfx"
+              class="shrink-0 inline-flex items-center justify-center min-h-[44px] min-w-[76px] px-4 rounded-lg border font-mono text-xs uppercase tracking-wider transition-colors"
+              :class="sfxConfig.enabled
+                ? 'border-hunter-primary/60 bg-hunter-primary/15 text-hunter-primary'
+                : 'border-hunter-border bg-hunter-card text-hunter-textMuted'"
+            >
+              {{ sfxConfig.enabled ? 'On' : 'Off' }}
+            </button>
+          </div>
+
+          <div class="p-4 bg-hunter-bg border border-hunter-border rounded-xl">
+            <div class="flex items-center justify-between gap-4 mb-2">
+              <label for="sfx-volume" class="font-mono text-hunter-text">Sound Volume</label>
+              <span class="font-mono text-sm text-hunter-primary">{{ Math.round(sfxConfig.volume * 100) }}%</span>
+            </div>
+            <input
+              id="sfx-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              :value="sfxConfig.volume"
+              :aria-valuetext="`${Math.round(sfxConfig.volume * 100)} percent`"
+              class="w-full h-11 accent-hunter-primary cursor-pointer"
+              @input="updateSfxVolume"
+            />
+            <p class="text-hunter-textMuted text-xs mt-1">
+              Animations automatically follow your device's reduced-motion setting.
+            </p>
+          </div>
+
+          <div class="p-4 bg-hunter-bg border border-hunter-border rounded-xl">
+            <div class="flex items-center justify-between gap-4 flex-wrap">
+              <div class="min-w-0">
+                <label for="day-cutoff" class="font-mono text-hunter-text">Day Rollover</label>
+                <p class="text-hunter-textMuted text-sm">
+                  Quests, streaks, and gates reset at this hour. Completions before it count for the previous day.
+                </p>
+              </div>
+              <select
+                id="day-cutoff"
+                :value="dayStartHour"
+                @change="updateDayCutoff"
+                class="min-h-[44px] px-3 py-2 rounded-lg bg-hunter-card border border-hunter-border text-hunter-text font-mono text-sm focus:border-hunter-primary"
+              >
+                <option v-for="option in dayHourOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </div>
+            <p class="text-hunter-textMuted text-xs mt-2">
+              Saved on this device. Changing this shifts which day current completions count toward.
+            </p>
+          </div>
+        </div>
+      </Card>
+
       <!-- About -->
       <Card padding="lg" class="border-hunter-border/50 text-center">
         <h2 class="font-cinzel text-hunter-gold text-xl mb-2">Solo Leveling Habit Tracker</h2>
@@ -378,6 +518,57 @@ async function installPWA() {
           <div class="flex gap-3">
             <Button variant="secondary" class="flex-1" @click="closeResetConfirm" data-autofocus>Cancel</Button>
             <Button variant="danger" class="flex-1" @click="handleReset">Yes, Reset Everything</Button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Import Confirmation Dialog -->
+    <Transition name="modal-fade">
+      <div v-if="pendingImport" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-hidden="true" @click="cancelImport" />
+        <div
+          ref="importDialogRef"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="import-dialog-title"
+          aria-describedby="import-dialog-desc"
+          tabindex="-1"
+          class="relative bg-hunter-card border border-hunter-gold/50 rounded-2xl p-6 max-w-md w-full shadow-glow-gold animate-modal-in"
+        >
+          <h2 id="import-dialog-title" class="font-cinzel text-hunter-gold text-xl mb-2">Restore Backup?</h2>
+          <p id="import-dialog-desc" class="text-hunter-textMuted mb-4">
+            Importing this backup will replace all of your current hunter data. This cannot be undone.
+          </p>
+          <dl class="grid grid-cols-2 gap-2 mb-6 text-sm font-mono">
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Hunter</dt>
+              <dd class="text-hunter-text">Level {{ pendingImport.hunter.level }} • {{ pendingImport.hunter.rank }}-Rank</dd>
+            </div>
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Total XP</dt>
+              <dd class="text-hunter-text">{{ pendingImport.hunter.totalXp }}</dd>
+            </div>
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Quests</dt>
+              <dd class="text-hunter-text">{{ pendingImport.habits.length }}</dd>
+            </div>
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Completions</dt>
+              <dd class="text-hunter-text">{{ pendingImport.completions.length }}</dd>
+            </div>
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Shadows</dt>
+              <dd class="text-hunter-text">{{ pendingImport.shadows.length }}</dd>
+            </div>
+            <div class="p-3 bg-hunter-bg border border-hunter-border/50 rounded-lg">
+              <dt class="text-hunter-textMuted text-xs">Gates</dt>
+              <dd class="text-hunter-text">{{ pendingImport.gates.length }}</dd>
+            </div>
+          </dl>
+          <div class="flex gap-3">
+            <Button variant="secondary" class="flex-1" @click="cancelImport" data-autofocus>Cancel</Button>
+            <Button variant="gold" class="flex-1" :loading="importing" @click="confirmImport">Restore Backup</Button>
           </div>
         </div>
       </div>

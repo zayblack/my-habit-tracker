@@ -47,6 +47,8 @@ const typeStyles = computed<ToastStyles>(() => {
       return { border: 'border-hunter-red', bg: 'bg-hunter-red/10', icon: '◆', iconBg: 'bg-hunter-red/20 text-hunter-red', glow: 'shadow-glow-red', bar: 'bg-hunter-red' };
     case 'skill_unlock':
       return { border: 'border-hunter-gold', bg: 'bg-hunter-gold/10', icon: '✦', iconBg: 'bg-hunter-gold/20 text-hunter-gold', glow: 'shadow-glow-gold', bar: 'bg-hunter-gold' };
+    case 'system':
+      return { border: 'border-hunter-primary/60', bg: 'bg-hunter-card', icon: '◈', iconBg: 'bg-hunter-primary/15 text-hunter-primary', glow: 'shadow-glow-blue', bar: 'bg-hunter-primary' };
     default:
       return { border: 'border-hunter-border', bg: 'bg-hunter-card', icon: '●', iconBg: 'bg-hunter-border/30 text-hunter-textMuted', glow: '', bar: 'bg-hunter-textMuted' };
   }

@@ -128,7 +128,7 @@ function handleEnter() {
 
       <!-- Rewards Preview -->
       <div class="flex flex-wrap gap-2 mb-4">
-        <span v-for="reward in gate.rewards" :key="reward.type" class="px-2 py-1 text-xs font-mono rounded-full bg-hunter-bg border border-hunter-border/50 text-hunter-textMuted flex items-center gap-1">
+        <span v-for="(reward, index) in gate.rewards" :key="`${reward.type}-${index}`" class="px-2 py-1 text-xs font-mono rounded-full bg-hunter-bg border border-hunter-border/50 text-hunter-textMuted flex items-center gap-1">
           <span aria-hidden="true">{{ getRewardIcon(reward.type) }}</span>
           <span class="text-[10px]">{{ reward.amount }}{{ reward.type === 'xp' ? ' XP' : reward.type === 'stat_points' ? ' SP' : '' }}</span>
         </span>
