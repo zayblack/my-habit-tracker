@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useHabitsStore } from '../habits';
 import { DIFFICULTY_XP } from '../../types';
+import type { ChainLength, QuestFrequency } from '../../types';
 import { setDayStartHour } from '../../utils/dates';
 
 // Monday 2026-06-15 12:00 local time. June has no DST transitions in the test timezone.
@@ -25,7 +26,14 @@ function refresh(store: ReturnType<typeof useHabitsStore>): void {
 
 function makeHabit(
   store: ReturnType<typeof useHabitsStore>,
-  overrides: Partial<{ name: string; difficulty: 'Easy' | 'Normal' | 'Hard' | 'S-Rank'; frequency: 'Daily' | 'Weekly'; stat: 'STR' | 'AGI' | 'INT' | 'VIT' | 'SENSE' }> = {},
+  overrides: Partial<{
+    name: string;
+    difficulty: 'Easy' | 'Normal' | 'Hard' | 'S-Rank';
+    frequency: QuestFrequency;
+    stat: 'STR' | 'AGI' | 'INT' | 'VIT' | 'SENSE';
+    deadline: number | null;
+    chainLength: ChainLength | null;
+  }> = {},
 ) {
   return store.createHabit({
     name: overrides.name ?? 'Morning Run',
@@ -33,6 +41,8 @@ function makeHabit(
     difficulty: overrides.difficulty ?? 'Normal',
     frequency: overrides.frequency ?? 'Daily',
     stat: overrides.stat ?? 'STR',
+    deadline: overrides.deadline ?? null,
+    chainLength: overrides.chainLength ?? null,
   });
 }
 
@@ -59,6 +69,8 @@ describe('useHabitsStore', () => {
       expect(habit.difficulty).toBe('Hard');
       expect(habit.frequency).toBe('Daily');
       expect(habit.stat).toBe('STR');
+      expect(habit.deadline).toBeNull();
+      expect(habit.chainLength).toBeNull();
       expect(habit.xpReward).toBe(DIFFICULTY_XP.Hard);
       expect(habit.isActive).toBe(true);
       expect(habit.currentStreak).toBe(0);
@@ -236,6 +248,654 @@ describe('useHabitsStore', () => {
       const entry = store.weeklyQuests.find((q) => q.habit.id === habit.id);
       expect(entry?.completedThisWeek).toBe(true);
       expect(entry?.streak).toBe(1);
+    });
+  });
+
+  describe('MWF and TTHS scheduled quests', () => {
+    it('only allows MWF completions on Mon/Wed/Fri and locks off-days with the next due day', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'MWF' });
+
+      // Mon Jun 15
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+
+      // Tue Jun 16: rest day
+      goToDay(16);
+      refresh(store);
+      let entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Wed',
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 1,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+      expect(store.completions).toHaveLength(1);
+
+      // Wed Jun 17: scheduled
+      goToDay(17);
+      refresh(store);
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        restDay: false,
+        restDayMessage: undefined,
+        completedToday: false,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+
+      // Thu Jun 18: rest day
+      goToDay(18);
+      refresh(store);
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Fri',
+        completedToday: false,
+        streak: 2,
+        xpReward: 30,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Fri Jun 19: scheduled
+      goToDay(19);
+      refresh(store);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 30, streak: 3 });
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        restDay: false,
+        completedToday: true,
+        completionCount: 1,
+        streak: 3,
+        xpReward: 30,
+      });
+
+      // Sat Jun 20: rest day, next due Monday
+      goToDay(20);
+      refresh(store);
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Mon',
+        completedToday: false,
+        streak: 3,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+    });
+
+    it('breaks the streak after a missed scheduled day while off-days keep it alive', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'MWF' });
+
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 }); // Mon Jun 15
+
+      // Skip Wed Jun 17 and complete Fri Jun 19: the scheduled streak restarts.
+      goToDay(19);
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: false,
+        completedToday: false,
+        streak: 0,
+        xpReward: 25,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+      expect(habit.currentStreak).toBe(1);
+      expect(habit.longestStreak).toBe(1);
+
+      // Off-days (Sat/Sun/Tue/Thu) never break the streak.
+      goToDay(22); // Mon Jun 22
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+      goToDay(24); // Wed Jun 24
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 30, streak: 3 });
+      goToDay(26); // Fri Jun 26
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 32, streak: 4 });
+      expect(habit.currentStreak).toBe(4);
+      expect(habit.longestStreak).toBe(4);
+    });
+
+    it('only allows TTHS completions on Tue/Thu/Sat', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'TTHS' });
+
+      // Mon Jun 15: rest day
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Tue',
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      goToDay(16); // Tue
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+      goToDay(18); // Thu
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+      goToDay(20); // Sat
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 30, streak: 3 });
+
+      goToDay(21); // Sun: rest day
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Tue',
+        completedToday: false,
+        streak: 3,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      goToDay(22); // Mon: rest day
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Tue',
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      goToDay(23); // Tue
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 32, streak: 4 });
+    });
+
+    it('uses the logical day when deciding MWF scheduled days', () => {
+      setDayStartHour(4);
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'MWF' });
+
+      goToDay(15, 2); // Monday 02:00 -> still logical Sunday
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Mon',
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      goToDay(15, 4, 1); // Monday 04:01 -> logical Monday
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)?.restDay).toBe(false);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+    });
+  });
+
+  describe('BiMonthly quests', () => {
+    it('allows two completions per logical month, then locks until the next month', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'BiMonthly' });
+
+      goToDay(5); // Jun 5
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      let entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        completedToday: false,
+        completionCount: 1,
+        periodTarget: 2,
+        streak: 0,
+        xpReward: 25,
+      });
+
+      // Any days count: a second completion on the same day fulfills the month.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+      expect(store.completeHabit(habit.id)).toBeNull();
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        completedToday: true,
+        completionCount: 2,
+        periodTarget: 2,
+        streak: 1,
+        xpReward: 25,
+      });
+      expect(habit.currentStreak).toBe(1);
+      expect(habit.longestStreak).toBe(1);
+
+      // Next logical month unlocks a fresh quota and scales XP by the 1-month streak.
+      vi.setSystemTime(new Date(2026, 6, 1, 12, 0, 0)); // Jul 1
+      refresh(store);
+      entry = store.todayQuests.find((q) => q.habit.id === habit.id);
+      expect(entry).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 2,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 2 });
+      expect(store.completeHabit(habit.id)).toBeNull();
+      expect(habit.currentStreak).toBe(2);
+      expect(habit.longestStreak).toBe(2);
+    });
+
+    it('undoes the most recent completion in the current month one at a time', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'BiMonthly' });
+
+      goToDay(5);
+      store.completeHabit(habit.id);
+      goToDay(20);
+      store.completeHabit(habit.id);
+      expect(store.completions).toHaveLength(2);
+
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 25 });
+      expect(store.completions).toHaveLength(1);
+      expect(store.completions[0].completedAt).toBe(new Date(2026, 5, 5, 12).getTime());
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 1,
+        periodTarget: 2,
+        streak: 0,
+      });
+      expect(habit.currentStreak).toBe(0);
+      expect(habit.lastCompletedAt).toBe(new Date(2026, 5, 5, 12).getTime());
+
+      // A second undo removes the remaining current-month completion.
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 25 });
+      expect(store.completions).toEqual([]);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+      });
+      expect(store.uncompleteHabit(habit.id)).toBeNull();
+    });
+
+    it('rolls the BiMonthly quota over at the configured day-start hour', () => {
+      setDayStartHour(4);
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'BiMonthly' });
+
+      goToDay(30, 23); // Logical June 30
+      expect(store.completeHabit(habit.id)).not.toBeNull();
+
+      vi.setSystemTime(new Date(2026, 6, 1, 2, 0, 0)); // July 1 02:00 -> still logical June 30
+      expect(store.completeHabit(habit.id)).not.toBeNull();
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      vi.setSystemTime(new Date(2026, 6, 1, 4, 1, 0)); // Logical July 1
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 2,
+        streak: 1,
+      });
+      expect(store.completeHabit(habit.id)).not.toBeNull();
+    });
+  });
+
+  describe('optional deadlines', () => {
+    it('stores a deadline and never blocks completion once it has passed', () => {
+      const store = setup();
+      const past = new Date(2026, 5, 14, 12).getTime();
+      const habit = makeHabit(store, { deadline: past });
+
+      expect(habit.deadline).toBe(past);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)?.xpReward).toBe(25);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+
+      store.updateHabit(habit.id, { deadline: null });
+      expect(store.habits[0].deadline).toBeNull();
+    });
+  });
+
+  describe('chain quests', () => {
+    it('completes sequential stages in order and awards the full-chain bonus only on the final stage', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily', chainLength: 2 });
+
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 2,
+        streak: 0,
+        xpReward: 25,
+      });
+
+      // Stage 1: normal XP, no streak extension yet.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completions[0]).toMatchObject({
+        xpGained: 25,
+        streakAtCompletion: 0,
+        chainStage: 1,
+        chainSize: 2,
+      });
+      expect(store.completions[0].chainBonus).toBeUndefined();
+      expect(store.isHabitCompletedToday(habit.id)).toBe(false);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 1,
+        periodTarget: 2,
+        streak: 0,
+        xpReward: 25,
+      });
+
+      // Stage 2 is final: normal 25 XP + floor(25 * 0.5) = 12 bonus, and the streak extends.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(store.completions[1]).toMatchObject({
+        xpGained: 37,
+        streakAtCompletion: 1,
+        chainStage: 2,
+        chainSize: 2,
+        chainBonus: 12,
+      });
+      expect(habit.currentStreak).toBe(1);
+      expect(habit.longestStreak).toBe(1);
+      expect(store.isHabitCompletedToday(habit.id)).toBe(true);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: true,
+        completionCount: 2,
+        periodTarget: 2,
+        streak: 1,
+        xpReward: 25,
+      });
+
+      // Full chain: no extra completions are accepted today.
+      expect(store.completeHabit(habit.id)).toBeNull();
+      expect(store.completions).toHaveLength(2);
+    });
+
+    it('scales normal stage XP with the streak while keeping the full-chain bonus fixed', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily', chainLength: 2 });
+
+      // Day 1: 25 + (25 + 12) = 62 XP, streak 1.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+
+      // Day 2: streak 1 -> normal XP is floor(25 * 1.1) = 27 for each stage; bonus stays 12.
+      goToDay(16);
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 2,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 39, streak: 2 });
+      expect(store.completions[3]).toMatchObject({ xpGained: 39, chainBonus: 12 });
+      expect(habit.currentStreak).toBe(2);
+    });
+
+    it('resets the chain on the configured day rollover boundary', () => {
+      setDayStartHour(4);
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily', chainLength: 2 });
+
+      goToDay(15, 23);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+
+      // June 16 02:00 is still logical June 15 -> the second stage finishes the same chain.
+      vi.setSystemTime(new Date(2026, 5, 16, 2, 0, 0));
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 1,
+        periodTarget: 2,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: true,
+        completionCount: 2,
+        streak: 1,
+      });
+
+      // June 16 04:01 is logical June 16 -> a fresh chain starts, streak stays alive.
+      vi.setSystemTime(new Date(2026, 5, 16, 4, 1, 0));
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 2,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completions).toHaveLength(3);
+    });
+
+    it('only counts full chains toward the streak and breaks it after a missed partial day rolls over', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily', chainLength: 3 });
+
+      // Day 1 full chain: 25 + 25 + (25 + 12) = 87 XP, streak 1.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+
+      // Day 2 partial (2/3): streak stays at 1 while the day is still open.
+      goToDay(16);
+      refresh(store);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 2,
+        periodTarget: 3,
+        streak: 1,
+      });
+
+      // Day 3: the incomplete chain broke the streak.
+      goToDay(17);
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 3,
+        streak: 0,
+        xpReward: 25,
+      });
+      // A fresh full chain restarts the current streak at 1 and leaves longest at 1.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(habit.currentStreak).toBe(1);
+      expect(habit.longestStreak).toBe(1);
+    });
+
+    it('undoes only the most recent stage and reverses the full-chain bonus with the final stage', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily', chainLength: 3 });
+
+      // Day 1: full 3-stage chain (25 + 25 + 37), streak 1.
+      goToDay(15, 12, 0);
+      store.completeHabit(habit.id);
+      goToDay(15, 12, 5);
+      store.completeHabit(habit.id);
+      goToDay(15, 12, 10);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+
+      // Day 2: full 3-stage chain (27 + 27 + 39), streak 2.
+      goToDay(16, 12, 0);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      goToDay(16, 12, 5);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      goToDay(16, 12, 10);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 39, streak: 2 });
+      expect(store.completions).toHaveLength(6);
+
+      // Undo final stage: reverses 27 + 12 bonus = 39 XP and re-locks the stage.
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 39 });
+      expect(store.completions).toHaveLength(5);
+      expect(store.completions.filter((c) => c.habitId === habit.id).map((c) => c.chainStage)).toEqual([
+        1, 2, 3, 1, 2,
+      ]);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 2,
+        periodTarget: 3,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(habit.currentStreak).toBe(1);
+      expect(habit.longestStreak).toBe(2);
+      expect(habit.lastCompletedAt).toBe(new Date(2026, 5, 16, 12, 5).getTime());
+
+      // Undo again removes stage 2, then stage 1, without touching day 1.
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 27 });
+      expect(store.uncompleteHabit(habit.id)).toEqual({ xpLost: 27 });
+      expect(store.completions).toHaveLength(3);
+      expect(store.completions.every((c) => new Date(c.completedAt).getDate() === 15)).toBe(true);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 3,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.uncompleteHabit(habit.id)).toBeNull();
+    });
+
+    it('runs MWF chains on scheduled days and keeps off-days locked as rest days', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'MWF', chainLength: 3 });
+
+      // Monday Jun 15: three stages, full chain extends the streak on the final stage.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Tuesday Jun 16: rest day, chain is not available.
+      goToDay(16);
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Wed',
+        completedToday: false,
+        completionCount: 0,
+        periodTarget: 3,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Wednesday Jun 17: streak 1 scales each stage's normal XP to 27; bonus stays 12.
+      goToDay(17);
+      refresh(store);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 39, streak: 2 });
+      expect(store.completeHabit(habit.id)).toBeNull();
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: false,
+        completedToday: true,
+        completionCount: 3,
+        periodTarget: 3,
+        streak: 2,
+      });
+    });
+
+    it('runs TTHS chains on Tue/Thu/Sat only', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'TTHS', chainLength: 2 });
+
+      // Monday Jun 15: rest day.
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Tue',
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Tuesday Jun 16.
+      goToDay(16);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+
+      // Wednesday Jun 17: rest day, streak stays alive.
+      goToDay(17);
+      refresh(store);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        restDay: true,
+        restDayMessage: 'Rest day • Next: Thu',
+        completedToday: false,
+        streak: 1,
+        xpReward: 27,
+      });
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Thursday Jun 18: fresh chain at streak 1.
+      goToDay(18);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 27, streak: 1 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 39, streak: 2 });
+      expect(store.completeHabit(habit.id)).toBeNull();
+    });
+
+    it('ignores chains on unsupported cadences and clears them when switching cadence', () => {
+      const store = setup();
+      const weekly = makeHabit(store, { frequency: 'Weekly', chainLength: 3 });
+      expect(weekly.chainLength).toBeNull();
+      expect(store.completeHabit(weekly.id)).toEqual({ xpGained: 25, streak: 1 });
+      expect(store.completions[0]).toMatchObject({ xpGained: 25, streakAtCompletion: 1 });
+      expect(store.completions[0].chainStage).toBeUndefined();
+      expect(store.weeklyQuests.find((q) => q.habit.id === weekly.id)).toMatchObject({
+        completedThisWeek: true,
+        streak: 1,
+        xpReward: 25,
+      });
+      expect(store.completeHabit(weekly.id)).toBeNull();
+
+      const biMonthly = makeHabit(store, { frequency: 'BiMonthly', chainLength: 2, name: 'Budget' });
+      expect(biMonthly.chainLength).toBeNull();
+      expect(store.completeHabit(biMonthly.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(biMonthly.id)).toEqual({ xpGained: 25, streak: 1 });
+      expect(store.completeHabit(biMonthly.id)).toBeNull();
+      expect(store.completions.filter((c) => c.habitId === biMonthly.id)).toHaveLength(2);
+      expect(store.completions.every((c) => c.chainStage === undefined)).toBe(true);
+
+      // Switching a chain quest to Weekly clears the chain and it stays cleared going back to Daily.
+      const daily = makeHabit(store, { frequency: 'Daily', chainLength: 2, name: 'Reading' });
+      expect(daily.chainLength).toBe(2);
+      store.updateHabit(daily.id, { frequency: 'Weekly', chainLength: 2 });
+      expect(store.habits.find((h) => h.id === daily.id)?.chainLength).toBeNull();
+      store.updateHabit(daily.id, { frequency: 'Daily' });
+      expect(store.habits.find((h) => h.id === daily.id)?.chainLength).toBeNull();
+    });
+
+    it('uses the new chain target from that point forward when editing', () => {
+      const store = setup();
+      const habit = makeHabit(store, { frequency: 'Daily' });
+
+      // Enabling a 2-stage chain after one plain completion today treats it as stage 1 of 2.
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 1 });
+      store.updateHabit(habit.id, { chainLength: 2 });
+      expect(store.habits.find((h) => h.id === habit.id)?.chainLength).toBe(2);
+      expect(store.todayQuests.find((q) => q.habit.id === habit.id)).toMatchObject({
+        completedToday: false,
+        completionCount: 1,
+        periodTarget: 2,
+        streak: 0,
+        xpReward: 25,
+      });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(store.habits.find((h) => h.id === habit.id)?.currentStreak).toBe(1);
+      expect(store.completeHabit(habit.id)).toBeNull();
+
+      // Lowering a 3-stage chain to 2 after two stages makes today's chain complete immediately.
+      const study = makeHabit(store, { frequency: 'Daily', chainLength: 3, name: 'Study' });
+      expect(store.completeHabit(study.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(study.id)).toEqual({ xpGained: 25, streak: 0 });
+      store.updateHabit(study.id, { chainLength: 2 });
+      expect(store.todayQuests.find((q) => q.habit.id === study.id)).toMatchObject({
+        completedToday: true,
+        completionCount: 2,
+        periodTarget: 2,
+        streak: 1,
+      });
+      expect(store.completeHabit(study.id)).toBeNull();
+    });
+
+    it('keeps deadlines display-only for chain quests', () => {
+      const store = setup();
+      const habit = makeHabit(store, {
+        frequency: 'Daily',
+        chainLength: 2,
+        deadline: BASE - 60 * 60 * 1000, // one hour before "now"
+      });
+
+      expect(habit.deadline).toBe(BASE - 60 * 60 * 1000);
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 25, streak: 0 });
+      expect(store.completeHabit(habit.id)).toEqual({ xpGained: 37, streak: 1 });
+      expect(habit.currentStreak).toBe(1);
     });
   });
 

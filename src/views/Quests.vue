@@ -5,9 +5,21 @@ import HabitForm from '../components/habits/HabitForm.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
 import DifficultyBadge from '../components/ui/DifficultyBadge.vue';
-import type { QuestDifficulty, QuestFrequency, StatType, Habit } from '../types';
-import { STAT_ICONS, STAT_COLORS, STAT_LABELS } from '../types';
+import type { QuestDifficulty, QuestFrequency, StatType, Habit, HabitInput } from '../types';
+import { QUEST_FREQUENCIES, STAT_ICONS, STAT_COLORS, STAT_LABELS } from '../types';
 import { useDialog } from '../composables/useDialog';
+import { currentTime } from '../composables/useClock';
+import {
+  DAY_NAMES,
+  FREQUENCY_LABELS,
+  FREQUENCY_SHORT_LABELS,
+  getNextScheduledDayAfter,
+  getScheduledWeekdays,
+  getStreakUnit,
+  isScheduledOn,
+} from '../utils/schedule';
+import { formatDeadlineDateTime, getDeadlineInfo } from '../utils/deadline';
+import { getChainStagePreview, getEffectiveChainLength } from '../utils/chain';
 
 const habitsStore = useHabitsStore();
 
@@ -29,10 +41,45 @@ const filteredHabits = computed(() => {
 });
 
 const difficulties: (QuestDifficulty | 'All')[] = ['All', 'Easy', 'Normal', 'Hard', 'S-Rank'];
-const frequencies: (QuestFrequency | 'All')[] = ['All', 'Daily', 'Weekly'];
+const frequencies: (QuestFrequency | 'All')[] = ['All', ...QUEST_FREQUENCIES];
 const stats: (StatType | 'All')[] = ['All', 'STR', 'AGI', 'INT', 'VIT', 'SENSE'];
 
 const cardClass = (habit: Habit) => `relative overflow-hidden ${!habit.isActive ? 'opacity-40' : ''}`;
+
+function deadlineFor(habit: Habit) {
+  return getDeadlineInfo(habit.deadline, currentTime());
+}
+
+function deadlineTitleFor(habit: Habit): string | undefined {
+  return habit.deadline == null || !Number.isFinite(habit.deadline)
+    ? undefined
+    : `Deadline: ${formatDeadlineDateTime(habit.deadline)}`;
+}
+
+function deadlineBadgeClass(habit: Habit): string {
+  const info = deadlineFor(habit);
+  if (!info) return '';
+  if (info.state === 'overdue') return 'bg-hunter-red/15 text-hunter-red border-hunter-red/40';
+  if (info.state === 'soon') return 'bg-hunter-gold/15 text-hunter-gold border-hunter-gold/40';
+  return 'bg-hunter-primary/10 text-hunter-primary border-hunter-primary/30';
+}
+
+function nextDueLabel(habit: Habit): string {
+  if (!getScheduledWeekdays(habit.frequency)) return '';
+  const now = currentTime();
+  if (isScheduledOn(habit.frequency, now)) return 'Due today';
+  const next = getNextScheduledDayAfter(habit.frequency, now);
+  return `Next: ${DAY_NAMES[next.getDay()]}`;
+}
+
+function chainLengthFor(habit: Habit) {
+  return getEffectiveChainLength(habit);
+}
+
+function chainPreviewFor(habit: Habit): string {
+  const length = chainLengthFor(habit);
+  return length ? getChainStagePreview(length) : '';
+}
 
 function openHabitForm(habit?: Habit | null) {
   editingHabit.value = habit || null;
@@ -43,7 +90,7 @@ function handleNewQuestClick() {
   openHabitForm();
 }
 
-function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
+function handleHabitSubmit(habitData: HabitInput) {
   if (editingHabit.value) {
     habitsStore.updateHabit(editingHabit.value.id, habitData);
   } else {
@@ -88,7 +135,7 @@ function handleToggleActive(habitId: string) {
       <header class="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 class="font-cinzel text-3xl sm:text-4xl text-hunter-gold tracking-tighter">Quest Log</h1>
-          <p class="text-hunter-textMuted font-mono text-sm mt-1">Manage your daily and weekly quests</p>
+          <p class="text-hunter-textMuted font-mono text-sm mt-1">Manage your quests and schedules</p>
         </div>
         <Button variant="gold" @click="handleNewQuestClick">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -166,13 +213,33 @@ function handleToggleActive(habitId: string) {
                 <div class="flex items-center gap-2 flex-wrap">
                   <DifficultyBadge :difficulty="habit.difficulty" size="sm" :showXp="true" :xp="habit.xpReward" />
                   <span class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">
-                    {{ habit.frequency === 'Daily' ? 'DAILY' : 'WEEKLY' }}
+                    {{ FREQUENCY_SHORT_LABELS[habit.frequency] }}
                   </span>
                   <span
                     class="px-2 py-0.5 text-xs font-mono rounded-full"
                     :class="habit.isActive ? 'bg-hunter-primary/20 text-hunter-primary' : 'bg-hunter-red/20 text-hunter-red'"
                   >
                     {{ habit.isActive ? 'ACTIVE' : 'INACTIVE' }}
+                  </span>
+                  <span
+                    v-if="chainLengthFor(habit)"
+                    :title="`Chain: ${chainPreviewFor(habit)}`"
+                    :aria-label="`${chainLengthFor(habit)}-stage chain: ${chainPreviewFor(habit)}`"
+                    class="inline-flex items-center px-2 py-0.5 text-xs font-mono rounded-full border border-hunter-gold/40 bg-hunter-gold/10 text-hunter-gold"
+                  >
+                    {{ chainLengthFor(habit) }}-STAGE CHAIN
+                  </span>
+                  <span
+                    v-if="deadlineFor(habit)"
+                    :title="deadlineTitleFor(habit)"
+                    :aria-label="deadlineTitleFor(habit) ? `${deadlineTitleFor(habit)}. ${deadlineFor(habit)?.label}` : deadlineFor(habit)?.label"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-mono rounded-full border"
+                    :class="deadlineBadgeClass(habit)"
+                  >
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    {{ deadlineFor(habit)?.label }}
                   </span>
                 </div>
                 
@@ -188,12 +255,20 @@ function handleToggleActive(habitId: string) {
                   <div class="min-w-0">
                     <h3 class="font-cinzel text-hunter-text truncate">{{ habit.name }}</h3>
                     <p v-if="habit.description" class="text-sm text-hunter-textMuted truncate">{{ habit.description }}</p>
-                    <div class="flex items-center gap-3 mt-1.5 text-xs font-mono text-hunter-textMuted">
-                      <span>{{ habit.currentStreak }} day streak</span>
+                    <div class="flex items-center gap-3 mt-1.5 text-xs font-mono text-hunter-textMuted flex-wrap">
+                      <span>{{ habit.currentStreak }} {{ getStreakUnit(habit.frequency, habit.currentStreak) }} streak</span>
                       <span>•</span>
                       <span>{{ habit.completions.length }} total</span>
                       <span>•</span>
                       <span>{{ STAT_LABELS[habit.stat] }}</span>
+                      <template v-if="chainLengthFor(habit)">
+                        <span>•</span>
+                        <span>Chain: {{ chainPreviewFor(habit) }}</span>
+                      </template>
+                      <template v-if="getScheduledWeekdays(habit.frequency)">
+                        <span>•</span>
+                        <span>{{ FREQUENCY_LABELS[habit.frequency] }} ({{ nextDueLabel(habit) }})</span>
+                      </template>
                     </div>
                   </div>
                 </div>

@@ -5,6 +5,7 @@ import { useHabitsStore } from '../stores/habits';
 import { useShadowsStore } from '../stores/shadows';
 import { useGatesStore } from '../stores/gates';
 import { useSkillsStore } from '../stores/skills';
+import { useBonusQuestsStore } from '../stores/bonusQuests';
 import { usePersistence } from '../stores/persistence';
 import { useNotificationsStore } from '../stores/notifications';
 import { usePwaStore } from '../stores/pwa';
@@ -22,6 +23,7 @@ const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
 const gatesStore = useGatesStore();
 const skillsStore = useSkillsStore();
+const bonusQuestsStore = useBonusQuestsStore();
 const persistence = usePersistence();
 const notificationsStore = useNotificationsStore();
 const pwaStore = usePwaStore();
@@ -99,6 +101,7 @@ function handleExport() {
     gateProgress: gatesData.progress,
     gateKeys: gatesData.keys,
     skills: skillsStore.getPersistedState(),
+    bonusQuests: bonusQuestsStore.getPersistedState(),
   });
   exportData.value = JSON.stringify(data, null, 2);
   showExportModal.value = true;
@@ -152,6 +155,7 @@ async function confirmImport() {
       keys: data.gateKeys,
     });
     skillsStore.load(data.skills);
+    bonusQuestsStore.load(data.bonusQuests);
 
     const gatesData = gatesStore.getPersistedState();
     await persistence.saveAll({
@@ -164,6 +168,7 @@ async function confirmImport() {
       gateProgress: gatesData.progress,
       gateKeys: gatesData.keys,
       skills: skillsStore.getPersistedState(),
+      bonusQuests: bonusQuestsStore.getPersistedState(),
     });
 
     pendingImport.value = null;
@@ -230,6 +235,7 @@ async function handleReset() {
   gatesStore.load({ gates: [], progress: [], keys: [] });
   gatesStore.initializeGates();
   skillsStore.resetSkills();
+  bonusQuestsStore.resetBonusQuests();
   showResetConfirm.value = false;
   importError.value = '';
   notificationsStore.show('system', 'System Reset', 'All data has been reset. Welcome back, Hunter.');

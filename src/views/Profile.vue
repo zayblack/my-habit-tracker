@@ -7,9 +7,12 @@ import Card from '../components/ui/Card.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
 import StatBar from '../components/ui/StatBar.vue';
 import Button from '../components/ui/Button.vue';
-import { formatDate, formatDayKey, startOfDay, getStreak, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth } from '../utils/dates';
+import FocusCategoryToggles from '../components/bonus/FocusCategoryToggles.vue';
+import { formatDate, formatDayKey, startOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addDays, isSameMonth } from '../utils/dates';
 import { currentTime } from '../composables/useClock';
 import { getCompletionMeta } from '../utils/completions';
+import { FREQUENCY_LABELS, getQuestStreak, getStreakUnit } from '../utils/schedule';
+import { getChainStreak, getEffectiveChainLength } from '../utils/chain';
 import type { Habit, StatType } from '../types';
 import { STAT_COLORS, STAT_ICONS, STAT_LABELS } from '../types';
 
@@ -109,12 +112,16 @@ const habitCompletions = computed(() =>
 
 const habitStreak = computed(() => {
   // Subscribe to the shared clock so streaks roll over at midnight
-  currentTime();
+  const now = currentTime();
   if (!selectedHabit.value) return { current: 0, longest: 0 };
+  const habit = selectedHabit.value;
   const dates = habitsStore.completions
-    .filter(c => c.habitId === selectedHabit.value!.id)
+    .filter(c => c.habitId === habit.id)
     .map(c => c.completedAt);
-  return getStreak(dates);
+  const chainLength = getEffectiveChainLength(habit);
+  return chainLength
+    ? getChainStreak(habit.frequency, dates, chainLength, now)
+    : getQuestStreak(habit.frequency, dates, now);
 });
 
 function selectHabit(habit: Habit) {
@@ -253,6 +260,15 @@ function handleTabKeydown(event: KeyboardEvent, index: number) {
           </div>
         </Card>
 
+        <!-- Focus Categories -->
+        <Card variant="glow" padding="lg">
+          <h3 class="font-cinzel text-hunter-gold text-lg mb-1">Focus Categories</h3>
+          <p class="text-hunter-textMuted font-mono text-xs mb-4">
+            Choose what you want to improve. Bonus quests in these categories can unlock as you progress.
+          </p>
+          <FocusCategoryToggles />
+        </Card>
+
         <!-- Active Habits Quick View -->
         <Card variant="glow" padding="lg">
           <h3 class="font-cinzel text-hunter-gold text-lg mb-4">Active Quests</h3>
@@ -274,7 +290,7 @@ function handleTabKeydown(event: KeyboardEvent, index: number) {
                 </span>
                 <span>
                   <span class="block font-cinzel text-hunter-text">{{ habit.name }}</span>
-                  <span class="block text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} day streak • {{ habit.completions.length }} total</span>
+                  <span class="block text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} {{ getStreakUnit(habit.frequency, habit.currentStreak) }} streak • {{ habit.completions.length }} total</span>
                 </span>
               </span>
               <span class="text-hunter-primary font-mono text-sm whitespace-nowrap">View Details</span>
@@ -302,7 +318,7 @@ function handleTabKeydown(event: KeyboardEvent, index: number) {
             </div>
             <div>
               <h2 class="font-cinzel text-hunter-text text-2xl">{{ selectedHabit.name }}</h2>
-              <p class="text-hunter-textMuted">{{ STAT_LABELS[selectedHabit.stat] }} • {{ selectedHabit.difficulty }} • {{ selectedHabit.frequency }}</p>
+              <p class="text-hunter-textMuted">{{ STAT_LABELS[selectedHabit.stat] }} • {{ selectedHabit.difficulty }} • {{ FREQUENCY_LABELS[selectedHabit.frequency] }}</p>
             </div>
           </div>
 

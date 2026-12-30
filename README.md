@@ -1,12 +1,14 @@
 # Solo Leveling Habit Tracker
 
-A Solo Leveling–themed habit tracker PWA. Turn daily and weekly habits into quests, earn XP and stat points, level up your hunter, unlock skills, clear gates and build a shadow army — all stored locally on your device.
+A Solo Leveling–themed habit tracker PWA. Turn daily, scheduled, weekly and twice-monthly habits into quests, earn XP and stat points, level up your hunter, unlock skills, clear gates and build a shadow army — all stored locally on your device.
 
 **Live app:** https://zayblack.github.io/my-habit-tracker/
 
 ## Features
 
-- **Quests** — daily and weekly habits with difficulty-based XP, streak bonuses, XP reversal on undo, edit/delete, and custom confirm dialogs.
+- **Home / Path Selection** — landing page introducing the app with five archetypal paths (Warrior/Strength, Assassin/Agility, Mage/Intelligence, Tank/Vitality, Ranger/Sense). Choosing a path sets your focus category, unlocks relevant bonus quests, and creates three starter quests tailored to that playstyle.
+- **Quests** — Daily, MWF, TTHS, Weekly and BiMonthly (2x/month) habits with difficulty-based XP, schedule-aware streaks, locked rest days, optional 2- or 3-stage chain quests with a full-chain bonus, optional display-only deadline countdowns, XP reversal on undo, edit/delete, and custom confirm dialogs.
+- **Bonus Quests** — pick focus categories (Strength, Agility, Intelligence, Vitality, Sense) on the Dashboard or Profile to unlock optional quest offers based on level, rank, stat value, 30-day category activity and current streaks. Offers can be dismissed or accepted into the normal quest form, where schedule, chain and deadline can be adjusted before saving.
 - **Hunter** — XP curve with level-ups, E → S rank progression, allocatable stat points, and a level-up dialog.
 - **Skills** — a zoomable/pannable, keyboard-operable skill tree with five branches, tier and prerequisite gating, and an inline detail panel (desktop) or dialog (mobile).
 - **Gates** — daily, weekly, special and boss gates with tracked objectives, cooldowns, gate keys and claimable rewards.
@@ -41,6 +43,9 @@ Unit tests live next to the code in `__tests__` folders (`src/utils/__tests__`, 
 
 - XP curve, rank thresholds, stat-point milestones and undo reversal (`utils/xp.ts`)
 - date helpers, streaks, weekly streaks and DST transitions (`utils/dates.ts`)
+- repeat schedules, scheduled-occurrence streaks, BiMonthly quotas and deadline countdowns (`utils/schedule.ts`, `utils/deadline.ts`)
+- sequential chain quests, full-chain streaks and the +50% full-chain bonus (`utils/chain.ts`)
+- bonus quest eligibility, focus categories, 30-day category activity and requirement labels (`utils/bonusQuests.ts`)
 - backup validation, sanitisation and error messages (`utils/backup.ts`)
 - hunter, habits, skills, gates, shadows, notifications and animation stores
 

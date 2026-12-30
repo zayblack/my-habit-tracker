@@ -1,4 +1,5 @@
 import type {
+  BonusQuestState,
   Gate,
   GateKey,
   GateObjective,
@@ -15,8 +16,10 @@ import type {
 } from '../types';
 import type { SkillTreeState } from '../types/skills';
 import { getSkillById } from '../types/skills';
-import { DIFFICULTY_XP, RANK_ORDER } from '../types';
+import type { ChainLength } from '../types';
+import { DIFFICULTY_XP, QUEST_FREQUENCIES, RANK_ORDER } from '../types';
 import { calculateLevelFromXp, calculateRankFromXp } from './xp';
+import { isChainSupported } from './chain';
 
 export const BACKUP_VERSION = '1.0.0';
 const SUPPORTED_BACKUP_VERSIONS: readonly string[] = [BACKUP_VERSION];
@@ -32,6 +35,8 @@ export interface BackupData {
   skills: SkillTreeState;
   /** Quest ids whose released shadows should stay opted out of extraction. */
   dismissedShadowHabitIds: string[];
+  /** Focus categories, resolved bonus offers, and one-time notification history. */
+  bonusQuests: BonusQuestState;
 }
 
 export interface BackupFile extends BackupData {
@@ -48,7 +53,7 @@ export class BackupValidationError extends Error {
 }
 
 const DIFFICULTIES: readonly QuestDifficulty[] = ['Easy', 'Normal', 'Hard', 'S-Rank'];
-const FREQUENCIES: readonly Habit['frequency'][] = ['Daily', 'Weekly'];
+const FREQUENCIES: readonly Habit['frequency'][] = QUEST_FREQUENCIES;
 const STATS: readonly StatType[] = ['STR', 'AGI', 'INT', 'VIT', 'SENSE'];
 const GATE_TYPES: readonly Gate['type'][] = ['daily', 'weekly', 'special', 'boss'];
 const GATE_DIFFICULTIES: readonly Gate['difficulty'][] = ['Normal', 'Hard', 'Nightmare'];
@@ -189,6 +194,21 @@ function timestamp(value: unknown, path: string): number {
   return finiteNumber(value, path, { min: 0, max: LIMITS.timestamp });
 }
 
+/** Optional chain length: null/undefined means no chain; only 2 or 3 are accepted on supported cadences. */
+function parseChainLength(
+  value: unknown,
+  frequency: Habit['frequency'],
+  path: string,
+): ChainLength | null {
+  if (value === undefined || value === null) return null;
+  if (!isChainSupported(frequency)) {
+    fail(path, 'is only supported for Daily, MWF and TTHS quests');
+  }
+  const length = integer(value, path, { min: 2, max: 3 });
+  if (length !== 2 && length !== 3) fail(path, 'must be 2 or 3');
+  return length as ChainLength;
+}
+
 function parseStringList(value: unknown, path: string, maxItems = 200): string[] {
   const list = asArray(value, path, maxItems);
   const seen = new Set<string>();
@@ -201,6 +221,46 @@ function parseStringList(value: unknown, path: string, maxItems = 200): string[]
     }
   });
   return out;
+}
+
+function parseBonusQuestState(value: unknown, path: string): BonusQuestState {
+  const empty: BonusQuestState = {
+    focusStats: [],
+    acceptedTemplateIds: [],
+    dismissedTemplateIds: [],
+    notifiedTemplateIds: [],
+  };
+  if (value === undefined || value === null) return empty;
+
+  const raw = asRecord(value, path);
+  const rawFocus =
+    raw.focusStats === undefined || raw.focusStats === null
+      ? []
+      : asArray(raw.focusStats, `${path}.focusStats`, STATS.length);
+  const focusSet = new Set<StatType>();
+  rawFocus.forEach((item, index) => {
+    focusSet.add(enumValue(item, STATS, `${path}.focusStats[${index}]`));
+  });
+
+  const parseIds = (key: keyof BonusQuestState): string[] => {
+    const list = raw[key];
+    if (list === undefined || list === null) return [];
+    return parseStringList(list, `${path}.${key}`, LIMITS.habits);
+  };
+
+  const acceptedTemplateIds = parseIds('acceptedTemplateIds');
+  const dismissedTemplateIds = parseIds('dismissedTemplateIds');
+  const acceptedSet = new Set(acceptedTemplateIds);
+  if (dismissedTemplateIds.some((id) => acceptedSet.has(id))) {
+    fail(`${path}.dismissedTemplateIds`, 'must not include accepted offers');
+  }
+
+  return {
+    focusStats: STATS.filter((stat) => focusSet.has(stat)),
+    acceptedTemplateIds,
+    dismissedTemplateIds,
+    notifiedTemplateIds: parseIds('notifiedTemplateIds'),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +306,10 @@ function parseHabit(value: unknown, path: string, seenIds: Set<string>): Habit {
   const difficulty = enumValue(raw.difficulty, DIFFICULTIES, `${path}.difficulty`);
   const frequency = enumValue(raw.frequency, FREQUENCIES, `${path}.frequency`);
   const stat = enumValue(raw.stat, STATS, `${path}.stat`);
+  // Optional display-only deadline; older backups without one normalize to null.
+  const deadline = nullableTimestamp(raw.deadline, `${path}.deadline`);
+  // Optional sequential chain length; older backups without one normalize to null.
+  const chainLength = parseChainLength(raw.chainLength, frequency, `${path}.chainLength`);
   const xpReward = pickInteger(raw.xpReward, `${path}.xpReward`, DIFFICULTY_XP[difficulty], {
     min: 0,
     max: 1_000_000,
@@ -283,6 +347,8 @@ function parseHabit(value: unknown, path: string, seenIds: Set<string>): Habit {
     difficulty,
     frequency,
     stat,
+    deadline,
+    chainLength,
     xpReward,
     createdAt,
     updatedAt,
@@ -322,6 +388,24 @@ function parseHabitCompletion(
   }
   if (raw.stat !== undefined && raw.stat !== null) {
     completion.stat = enumValue(raw.stat, STATS, `${path}.stat`);
+  }
+
+  // Optional chain stage snapshot: stage and size travel together, bonus is optional.
+  const hasChainStage = raw.chainStage !== undefined && raw.chainStage !== null;
+  const hasChainSize = raw.chainSize !== undefined && raw.chainSize !== null;
+  const hasChainBonus = raw.chainBonus !== undefined && raw.chainBonus !== null;
+  if (hasChainStage || hasChainSize || hasChainBonus) {
+    if (!hasChainStage) fail(`${path}.chainStage`, 'is required when chain metadata is present');
+    if (!hasChainSize) fail(`${path}.chainSize`, 'is required when chain metadata is present');
+    const chainSize = integer(raw.chainSize, `${path}.chainSize`, { min: 2, max: 3 });
+    if (chainSize !== 2 && chainSize !== 3) fail(`${path}.chainSize`, 'must be 2 or 3');
+    const chainStage = integer(raw.chainStage, `${path}.chainStage`, { min: 1, max: 3 });
+    if (chainStage > chainSize) fail(`${path}.chainStage`, 'must not be greater than chainSize');
+    completion.chainStage = chainStage;
+    completion.chainSize = chainSize;
+    if (hasChainBonus) {
+      completion.chainBonus = integer(raw.chainBonus, `${path}.chainBonus`, { min: 0, max: LIMITS.xp });
+    }
   }
   return completion;
 }
@@ -692,6 +776,8 @@ export function validateBackup(raw: unknown): BackupData {
       ? []
       : parseStringList(raw.dismissedShadowHabitIds, 'dismissedShadowHabitIds', LIMITS.habits);
 
+  const bonusQuests = parseBonusQuestState(raw.bonusQuests, 'bonusQuests');
+
   return {
     hunter,
     habits,
@@ -702,6 +788,7 @@ export function validateBackup(raw: unknown): BackupData {
     gateKeys,
     skills,
     dismissedShadowHabitIds,
+    bonusQuests,
   };
 }
 

@@ -38,7 +38,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     name: 'Strength Training 3x/week',
     description: 'Full body weightlifting session',
     difficulty: 'Hard',
-    frequency: 'Weekly',
+    frequency: 'MWF',
     stat: 'STR',
     category: 'Physical',
     tags: ['gym', 'weights', 'muscle'],
@@ -52,6 +52,16 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     stat: 'VIT',
     category: 'Physical',
     tags: ['cardio', 'intense', 'fat-burn'],
+  },
+  {
+    id: 'cardio-tths',
+    name: 'Cardio Conditioning',
+    description: 'Run, cycle, or swim for 30 minutes',
+    difficulty: 'Hard',
+    frequency: 'TTHS',
+    stat: 'VIT',
+    category: 'Physical',
+    tags: ['cardio', 'endurance', 'outdoor'],
   },
   {
     id: 'stretching',
@@ -114,6 +124,16 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     stat: 'INT',
     category: 'Mental',
     tags: ['focus', 'productivity', 'career'],
+  },
+  {
+    id: 'budget-check',
+    name: 'Budget Check-In',
+    description: 'Review spending and update your budget',
+    difficulty: 'Normal',
+    frequency: 'BiMonthly',
+    stat: 'INT',
+    category: 'Mental',
+    tags: ['finance', 'planning', 'review'],
   },
 
   // Mindfulness / Sense
@@ -240,6 +260,16 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     stat: 'AGI',
     category: 'Discipline',
     tags: ['productivity', 'focus', 'discipline'],
+  },
+  {
+    id: 'deep-clean',
+    name: 'Deep Clean',
+    description: 'Thoroughly clean one area of your home',
+    difficulty: 'Normal',
+    frequency: 'BiMonthly',
+    stat: 'AGI',
+    category: 'Discipline',
+    tags: ['home', 'cleaning', 'routine'],
   },
 ];
 

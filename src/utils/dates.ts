@@ -131,12 +131,13 @@ function uniqueSortedWeeks(completionDates: number[]): number[] {
   return [...new Set(weeks)].sort((a, b) => b - a);
 }
 
-export function getStreak(completionDates: number[]): { current: number; longest: number } {
+export function getStreak(completionDates: number[], now: number = Date.now()): { current: number; longest: number } {
   if (completionDates.length === 0) return { current: 0, longest: 0 };
 
   const days = uniqueSortedDays(completionDates);
-  const today = startOfDay().getTime();
-  const yesterday = addDays(startOfDay(), -1).getTime();
+  const nowDate = new Date(now);
+  const today = startOfDay(nowDate).getTime();
+  const yesterday = addDays(startOfDay(nowDate), -1).getTime();
 
   let longest = 1;
   let run = 1;
@@ -164,12 +165,13 @@ export function getStreak(completionDates: number[]): { current: number; longest
 }
 
 /** Weekly equivalent of getStreak: consecutive calendar weeks (Mon–Sun). */
-export function getWeekStreak(completionDates: number[]): { current: number; longest: number } {
+export function getWeekStreak(completionDates: number[], now: number = Date.now()): { current: number; longest: number } {
   if (completionDates.length === 0) return { current: 0, longest: 0 };
 
   const weeks = uniqueSortedWeeks(completionDates);
-  const thisWeek = startOfWeek().getTime();
-  const lastWeek = startOfWeek(addDays(startOfWeek(), -7)).getTime();
+  const nowDate = new Date(now);
+  const thisWeek = startOfWeek(nowDate).getTime();
+  const lastWeek = startOfWeek(addDays(startOfWeek(nowDate), -7)).getTime();
 
   let longest = 1;
   let run = 1;

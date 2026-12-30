@@ -7,6 +7,7 @@ import Card from '../components/ui/Card.vue';
 import Button from '../components/ui/Button.vue';
 import RankBadge from '../components/ui/RankBadge.vue';
 import { STAT_COLORS, STAT_ICONS } from '../types';
+import { getStreakUnit } from '../utils/schedule';
 
 const shadowsStore = useShadowsStore();
 const habitsStore = useHabitsStore();
@@ -51,7 +52,7 @@ function extractionLevel(streak: number): number {
         <div class="flex items-center justify-between flex-wrap gap-4 mb-4">
           <div>
             <h2 class="font-cinzel text-hunter-red text-xl mb-1">Shadows Ready for Extraction</h2>
-            <p class="text-hunter-textMuted font-mono text-sm">{{ extractableHabits.length }} quest(s) have reached 7+ day streaks</p>
+            <p class="text-hunter-textMuted font-mono text-sm">{{ extractableHabits.length }} quest(s) have reached 7+ streaks</p>
           </div>
           <Button variant="danger" size="lg" @click="extractAll">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -72,7 +73,7 @@ function extractionLevel(streak: number): number {
             </div>
             <div class="flex-1 min-w-0">
               <p class="font-cinzel text-hunter-text truncate">{{ habit.name }}</p>
-              <p class="text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} day streak • {{ habit.completions.length }} completions</p>
+              <p class="text-xs font-mono text-hunter-textMuted">{{ habit.currentStreak }} {{ getStreakUnit(habit.frequency, habit.currentStreak) }} streak • {{ habit.completions.length }} completions</p>
             </div>
             <span class="text-xs font-mono text-hunter-gold">LV. {{ extractionLevel(habit.currentStreak) }}</span>
           </div>
@@ -89,7 +90,7 @@ function extractionLevel(streak: number): number {
           <div class="flex items-start gap-3">
             <span class="flex-shrink-0 w-6 h-6 rounded-full bg-hunter-red/20 text-hunter-red flex items-center justify-center text-xs font-bold">1</span>
             <div>
-              <p class="font-mono text-hunter-text mb-1">Maintain a 7-day streak</p>
+              <p class="font-mono text-hunter-text mb-1">Maintain a 7-streak</p>
               <p>Complete a quest every day for 7 consecutive days to unlock shadow extraction.</p>
             </div>
           </div>

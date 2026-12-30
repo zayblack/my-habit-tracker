@@ -134,8 +134,10 @@ useDialog({
           >
             <span class="text-lg" aria-hidden="true">{{ branchIcons[branch] }}</span>
             <span>{{ branchNames[branch] }}</span>
-            <span class="text-xs font-mono bg-hunter-bg px-2 py-0.5 rounded">
-              {{ skillsStore.branchProgress[branch]?.unlocked || 0 }} / {{ skillsStore.branchProgress[branch]?.total || 0 }}
+            <span class="text-xs font-mono bg-hunter-bg px-2 py-0.5 rounded flex items-center gap-1">
+              <span class="font-cinzel tabular-nums">{{ skillsStore.branchProgress[branch]?.unlocked || 0 }}</span>
+              <span class="opacity-60">/</span>
+              <span class="tabular-nums">{{ skillsStore.branchProgress[branch]?.total || 0 }}</span>
             </span>
           </button>
         </div>
@@ -223,8 +225,11 @@ useDialog({
                 }"
               />
             </div>
-            <p class="text-xs font-mono text-hunter-textMuted">
-              {{ skillsStore.branchProgress[branch]?.unlocked || 0 }} / {{ skillsStore.branchProgress[branch]?.total || 0 }} skills
+            <p class="text-xs font-mono text-hunter-textMuted flex items-center justify-center gap-1">
+              <span class="font-cinzel tabular-nums">{{ skillsStore.branchProgress[branch]?.unlocked || 0 }}</span>
+              <span class="opacity-60">/</span>
+              <span class="tabular-nums">{{ skillsStore.branchProgress[branch]?.total || 0 }}</span>
+              <span>skills</span>
             </p>
           </div>
         </div>

@@ -5,6 +5,11 @@ const router = createRouter({
   routes: [
     {
       path: '/',
+      name: 'home',
+      component: () => import('../views/Home.vue'),
+    },
+    {
+      path: '/dashboard',
       name: 'dashboard',
       component: () => import('../views/Dashboard.vue'),
     },
@@ -46,7 +51,7 @@ const router = createRouter({
     {
       // Unknown paths (including stale deep links) fall back to the dashboard
       path: '/:pathMatch(.*)*',
-      redirect: '/',
+      redirect: '/dashboard',
     },
   ],
 });

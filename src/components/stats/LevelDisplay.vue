@@ -32,9 +32,11 @@ const isMaxRank = computed(() => hunterStore.state.rank === 'S');
     <div class="mb-6">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">XP to Next Level</span>
-        <span class="text-xs font-mono text-hunter-primary">
-          {{ hunterStore.formattedXp }} / {{ hunterStore.formattedNextLevelXp }}
-        </span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-sm font-cinzel text-hunter-primary tabular-nums">{{ hunterStore.formattedXp }}</span>
+          <span class="text-hunter-textMuted/60 font-mono">/</span>
+          <span class="text-sm font-mono text-hunter-textMuted tabular-nums">{{ hunterStore.formattedNextLevelXp }}</span>
+        </div>
       </div>
       <div
         class="relative h-3 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"
@@ -55,9 +57,11 @@ const isMaxRank = computed(() => hunterStore.state.rank === 'S');
     <div v-if="!isMaxRank" class="mb-6">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">Progress to {{ nextRank }}-Rank</span>
-        <span class="text-xs font-mono text-hunter-gold">
-          {{ hunterStore.rankProgress.current.toLocaleString() }} / {{ hunterStore.rankProgress.next.toLocaleString() }}
-        </span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-sm font-cinzel text-hunter-gold tabular-nums">{{ hunterStore.rankProgress.current.toLocaleString() }}</span>
+          <span class="text-hunter-textMuted/60 font-mono">/</span>
+          <span class="text-sm font-mono text-hunter-textMuted tabular-nums">{{ hunterStore.rankProgress.next.toLocaleString() }}</span>
+        </div>
       </div>
       <div
         class="relative h-2 bg-hunter-bg border border-hunter-border rounded-full overflow-hidden"

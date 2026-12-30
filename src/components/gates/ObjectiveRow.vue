@@ -36,8 +36,10 @@ const icon = computed((): string => {
     <div class="flex-1 min-w-0">
       <div class="flex items-center justify-between gap-2 mb-1">
         <p class="font-cinzel text-hunter-text text-sm truncate">{{ objective.description }}</p>
-        <span class="text-xs font-mono whitespace-nowrap" :class="isComplete ? 'text-hunter-gold' : 'text-hunter-textMuted'">
-          {{ objective.current }} / {{ objective.target }}
+        <span class="text-xs whitespace-nowrap flex items-center gap-1" :class="isComplete ? 'text-hunter-gold' : 'text-hunter-textMuted'">
+          <span class="font-cinzel tabular-nums">{{ objective.current }}</span>
+          <span class="font-mono opacity-60">/</span>
+          <span class="font-mono tabular-nums">{{ objective.target }}</span>
         </span>
       </div>
 

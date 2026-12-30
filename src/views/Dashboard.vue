@@ -1,25 +1,40 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useHabitsStore } from '../stores/habits';
 import { useShadowsStore } from '../stores/shadows';
+import { useBonusQuestsStore } from '../stores/bonusQuests';
+import { useNotificationsStore } from '../stores/notifications';
 import LevelDisplay from '../components/stats/LevelDisplay.vue';
 import StatBars from '../components/stats/StatBars.vue';
 import HabitCard from '../components/habits/HabitCard.vue';
 import HabitForm from '../components/habits/HabitForm.vue';
+import BonusQuestPanel from '../components/bonus/BonusQuestPanel.vue';
 import Button from '../components/ui/Button.vue';
 import Card from '../components/ui/Card.vue';
-import type { Habit, QuestDifficulty, QuestFrequency, StatType } from '../types';
+import type { BonusQuestTemplate } from '../data/bonusQuests';
+import type { Habit, HabitInput } from '../types';
+import { normalizeChainLength } from '../utils/chain';
 
 const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
+const bonusQuestsStore = useBonusQuestsStore();
+const notificationsStore = useNotificationsStore();
 
 const showHabitForm = ref(false);
 const editingHabit = ref<Habit | null>(null);
+const bonusPrefill = ref<Partial<HabitInput> | null>(null);
+const pendingBonusTemplate = ref<BonusQuestTemplate | null>(null);
 
 const todayQuests = computed(() => habitsStore.todayQuests);
-const incompleteQuests = computed(() => todayQuests.value.filter(q => !q.completedToday));
+const incompleteQuests = computed(() => todayQuests.value.filter(q => !q.completedToday && !q.restDay));
+
+function clearBonusOffer() {
+  bonusPrefill.value = null;
+  pendingBonusTemplate.value = null;
+}
 
 function openHabitForm(habit?: Habit | null) {
+  clearBonusOffer();
   editingHabit.value = habit || null;
   showHabitForm.value = true;
 }
@@ -28,14 +43,42 @@ function handleNewQuestClick() {
   openHabitForm();
 }
 
-function handleHabitSubmit(habitData: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }) {
+function openBonusQuest(template: BonusQuestTemplate) {
+  editingHabit.value = null;
+  pendingBonusTemplate.value = template;
+  bonusPrefill.value = {
+    name: template.name,
+    description: template.description,
+    difficulty: template.difficulty,
+    frequency: template.frequency,
+    stat: template.stat,
+    deadline: null,
+    chainLength: normalizeChainLength(template.frequency, template.suggestedChainLength),
+  };
+  showHabitForm.value = true;
+}
+
+function handleHabitSubmit(habitData: HabitInput) {
   if (editingHabit.value) {
     habitsStore.updateHabit(editingHabit.value.id, habitData);
   } else {
     habitsStore.createHabit(habitData);
+    if (pendingBonusTemplate.value) {
+      bonusQuestsStore.acceptOffer(pendingBonusTemplate.value.id);
+      notificationsStore.show(
+        'system',
+        'Bonus Quest Accepted',
+        `${habitData.name} was added to your quests.`,
+      );
+    }
   }
   // Persistence is handled by the app-level debounced autosave
 }
+
+// Clear the pending offer whenever the form closes without submitting (cancel / Escape / backdrop).
+watch(showHabitForm, (open) => {
+  if (!open) clearBonusOffer();
+});
 </script>
 
 <template>
@@ -70,6 +113,9 @@ function handleHabitSubmit(habitData: { name: string; description: string; diffi
       <Card padding="lg">
         <StatBars />
       </Card>
+
+      <!-- Bonus Quests -->
+      <BonusQuestPanel @accept="openBonusQuest" />
       
       <!-- Today's Quests -->
       <div>
@@ -100,6 +146,10 @@ function handleHabitSubmit(habitData: { name: string; description: string; diffi
             :completedToday="quest.completedToday"
             :streak="quest.streak"
             :xpReward="quest.xpReward"
+            :restDay="quest.restDay"
+            :restDayMessage="quest.restDayMessage"
+            :completionCount="quest.completionCount"
+            :periodTarget="quest.periodTarget"
           />
         </div>
       </div>
@@ -145,6 +195,7 @@ function handleHabitSubmit(habitData: { name: string; description: string; diffi
     <HabitForm
       v-model:isOpen="showHabitForm"
       :modelValue="editingHabit"
+      :prefill="bonusPrefill"
       @submit="handleHabitSubmit"
     />
   </div>

@@ -63,6 +63,12 @@ describe('validateBackup / parseBackup', () => {
     expect(data.gateKeys).toEqual([]);
     expect(data.skills).toEqual({ unlockedSkills: [], allocatedPoints: 0, availablePoints: 0 });
     expect(data.dismissedShadowHabitIds).toEqual([]);
+    expect(data.bonusQuests).toEqual({
+      focusStats: [],
+      acceptedTemplateIds: [],
+      dismissedTemplateIds: [],
+      notifiedTemplateIds: [],
+    });
   });
 
   it('accepts the current backup version and rejects unsupported or malformed versions', () => {
@@ -89,6 +95,62 @@ describe('validateBackup / parseBackup', () => {
       () => validateBackup(rawBackup({ dismissedShadowHabitIds: [''] })),
       /dismissedShadowHabitIds\[0\] must not be empty/,
     );
+  });
+
+  describe('bonus quest state', () => {
+    it('normalizes missing, null and duplicate bonus quest state', () => {
+      expect(validateBackup(rawBackup({ bonusQuests: null })).bonusQuests).toEqual({
+        focusStats: [],
+        acceptedTemplateIds: [],
+        dismissedTemplateIds: [],
+        notifiedTemplateIds: [],
+      });
+
+      const data = validateBackup(
+        rawBackup({
+          bonusQuests: {
+            focusStats: ['SENSE', 'INT', 'SENSE'],
+            acceptedTemplateIds: ['bonus-a', 'bonus-a', 'future-template-id'],
+            dismissedTemplateIds: ['bonus-b', 'bonus-b'],
+            notifiedTemplateIds: ['bonus-a', 'bonus-b', 'bonus-b'],
+          },
+        }),
+      );
+      expect(data.bonusQuests).toEqual({
+        focusStats: ['INT', 'SENSE'],
+        acceptedTemplateIds: ['bonus-a', 'future-template-id'],
+        dismissedTemplateIds: ['bonus-b'],
+        notifiedTemplateIds: ['bonus-a', 'bonus-b'],
+      });
+    });
+
+    it.each([
+      ['a non-object', 'INT', /bonusQuests must be an object/],
+      ['non-array focus stats', { focusStats: 'INT' }, /bonusQuests\.focusStats must be an array/],
+      ['an invalid focus stat', { focusStats: ['INT', 'LUCK'] }, /bonusQuests\.focusStats\[1\] must be one of/],
+      ['non-array accepted ids', { acceptedTemplateIds: 'bonus-a' }, /bonusQuests\.acceptedTemplateIds must be an array/],
+      ['empty dismissed ids', { dismissedTemplateIds: [''] }, /bonusQuests\.dismissedTemplateIds\[0\] must not be empty/],
+      ['non-string notified ids', { notifiedTemplateIds: [42] }, /bonusQuests\.notifiedTemplateIds\[0\] must be a string/],
+    ])('rejects bonus quest state with %s', (_label, bonusQuests, pattern) => {
+      expectValidationError(() => validateBackup(rawBackup({ bonusQuests })), pattern);
+    });
+
+    it('rejects an offer that is both accepted and dismissed', () => {
+      expectValidationError(
+        () =>
+          validateBackup(
+            rawBackup({
+              bonusQuests: {
+                focusStats: ['INT'],
+                acceptedTemplateIds: ['bonus-a'],
+                dismissedTemplateIds: ['bonus-a'],
+                notifiedTemplateIds: [],
+              },
+            }),
+          ),
+        /bonusQuests\.dismissedTemplateIds must not include accepted offers/,
+      );
+    });
   });
 
   it('always derives level, XP-into-level and rank from totalXp', () => {
@@ -226,10 +288,63 @@ describe('validateBackup / parseBackup', () => {
       expect(data.habits[0].description).toBe('');
     });
 
+    it('accepts every repeat schedule and normalizes optional deadlines', () => {
+      const deadline = new Date(2026, 5, 20, 18, 30).getTime();
+      const data = validateBackup(
+        rawBackup({
+          habits: [
+            rawHabit({ id: 'h-daily', frequency: 'Daily' }),
+            rawHabit({ id: 'h-mwf', frequency: 'MWF', deadline }),
+            rawHabit({ id: 'h-tths', frequency: 'TTHS', deadline: null }),
+            rawHabit({ id: 'h-weekly', frequency: 'Weekly' }),
+            rawHabit({ id: 'h-bimonthly', frequency: 'BiMonthly' }),
+          ],
+        }),
+      );
+
+      expect(data.habits.map((habit) => habit.frequency)).toEqual([
+        'Daily',
+        'MWF',
+        'TTHS',
+        'Weekly',
+        'BiMonthly',
+      ]);
+      expect(data.habits[0].deadline).toBeNull(); // legacy backups without a deadline
+      expect(data.habits[1].deadline).toBe(deadline);
+      expect(data.habits[2].deadline).toBeNull();
+      expect(data.habits[3].deadline).toBeNull();
+      expect(data.habits[4].deadline).toBeNull();
+    });
+
+    it('accepts chain lengths on supported schedules and normalizes missing or null values', () => {
+      const data = validateBackup(
+        rawBackup({
+          habits: [
+            rawHabit({ id: 'h-daily', frequency: 'Daily', chainLength: 2 }),
+            rawHabit({ id: 'h-mwf', frequency: 'MWF', chainLength: 3 }),
+            rawHabit({ id: 'h-tths', frequency: 'TTHS', chainLength: null }),
+            rawHabit({ id: 'h-weekly', frequency: 'Weekly' }),
+            rawHabit({ id: 'h-bimonthly', frequency: 'BiMonthly' }),
+          ],
+        }),
+      );
+
+      expect(data.habits.map((habit) => habit.chainLength)).toEqual([2, 3, null, null, null]);
+    });
+
     it.each([
       ['invalid difficulty', { difficulty: 'Impossible' }, /habits\[0\]\.difficulty/],
+      ['chain length 1', { chainLength: 1 }, /habits\[0\]\.chainLength/],
+      ['chain length 4', { chainLength: 4 }, /habits\[0\]\.chainLength/],
+      ['non-integer chain length', { chainLength: 2.5 }, /habits\[0\]\.chainLength/],
+      ['string chain length', { chainLength: '3' }, /habits\[0\]\.chainLength/],
+      ['chain on a Weekly quest', { frequency: 'Weekly', chainLength: 2 }, /habits\[0\]\.chainLength/],
+      ['chain on a BiMonthly quest', { frequency: 'BiMonthly', chainLength: 3 }, /habits\[0\]\.chainLength/],
       ['invalid frequency', { frequency: 'Monthly' }, /habits\[0\]\.frequency/],
       ['invalid stat', { stat: 'LUCK' }, /habits\[0\]\.stat/],
+      ['invalid deadline type', { deadline: 'tomorrow' }, /habits\[0\]\.deadline/],
+      ['negative deadline', { deadline: -1 }, /habits\[0\]\.deadline/],
+      ['non-finite deadline', { deadline: Number.POSITIVE_INFINITY }, /habits\[0\]\.deadline/],
       ['empty name', { name: '   ' }, /habits\[0\]\.name/],
       ['name too long', { name: 'x'.repeat(101) }, /habits\[0\]\.name/],
       ['missing id', { id: undefined }, /habits\[0\]\.id/],
@@ -344,6 +459,42 @@ describe('validateBackup / parseBackup', () => {
             }),
           ),
         /completions\[0\]\.habitName/,
+      );
+    });
+
+    it('round-trips chain stage metadata and ignores explicit nulls', () => {
+      const data = validateBackup(
+        rawBackup({
+          habits: [rawHabit({ frequency: 'Daily', chainLength: 2 })],
+          completions: [
+            validCompletion({ id: 'c1', chainStage: 1, chainSize: 2 }),
+            validCompletion({ id: 'c2', xpGained: 37, chainStage: 2, chainSize: 2, chainBonus: 12 }),
+            validCompletion({ id: 'c3', chainStage: null, chainSize: null, chainBonus: null }),
+          ],
+        }),
+      );
+
+      expect(data.completions[0]).toMatchObject({ chainStage: 1, chainSize: 2 });
+      expect(data.completions[0].chainBonus).toBeUndefined();
+      expect(data.completions[1]).toMatchObject({ chainStage: 2, chainSize: 2, chainBonus: 12 });
+      expect(data.completions[2].chainStage).toBeUndefined();
+      expect(data.completions[2].chainSize).toBeUndefined();
+      expect(data.completions[2].chainBonus).toBeUndefined();
+    });
+
+    it.each([
+      ['a stage without a size', { chainStage: 1 }, /completions\[0\]\.chainSize is required/],
+      ['a size without a stage', { chainSize: 2 }, /completions\[0\]\.chainStage is required/],
+      ['a bonus without stage metadata', { chainBonus: 12 }, /completions\[0\]\.chainStage is required/],
+      ['a stage below 1', { chainStage: 0, chainSize: 2 }, /completions\[0\]\.chainStage/],
+      ['a non-integer stage', { chainStage: 1.5, chainSize: 2 }, /completions\[0\]\.chainStage/],
+      ['a stage greater than its size', { chainStage: 3, chainSize: 2 }, /completions\[0\]\.chainStage must not be greater/],
+      ['a size of 4', { chainStage: 1, chainSize: 4 }, /completions\[0\]\.chainSize/],
+      ['a negative bonus', { chainStage: 2, chainSize: 2, chainBonus: -1 }, /completions\[0\]\.chainBonus/],
+    ])('rejects a completion with %s', (_label, overrides, pattern) => {
+      expectValidationError(
+        () => validateBackup(rawBackup({ habits: [rawHabit()], completions: [validCompletion(overrides)] })),
+        pattern,
       );
     });
 
@@ -617,6 +768,12 @@ describe('createBackup', () => {
     gateKeys: [],
     skills: { unlockedSkills: ['iron_will'], allocatedPoints: 1, availablePoints: 0 },
     dismissedShadowHabitIds: [],
+    bonusQuests: {
+      focusStats: ['INT'],
+      acceptedTemplateIds: ['bonus-int-read-chapter'],
+      dismissedTemplateIds: [],
+      notifiedTemplateIds: ['bonus-int-read-chapter'],
+    },
   };
 
   it('wraps data with a version and exportedAt timestamp', () => {

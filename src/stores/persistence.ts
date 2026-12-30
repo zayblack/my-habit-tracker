@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
-import type { HunterState, Habit, HabitCompletion, Shadow, Gate, GateProgress, GateKey } from '../types';
+import type { BonusQuestState, HunterState, Habit, HabitCompletion, Shadow, Gate, GateProgress, GateKey } from '../types';
 import type { SkillTreeState } from '../types/skills';
 
 interface HabitTrackerDB extends DBSchema {
@@ -39,13 +39,16 @@ interface HabitTrackerDB extends DBSchema {
   };
   meta: {
     key: string;
-    value: ShadowMeta;
+    value: ShadowMeta | BonusMeta;
   };
 }
 
 interface ShadowMeta {
   dismissedShadowHabitIds: string[];
 }
+
+/** Stored under meta key "bonus"; the shadow meta keeps key "main". */
+type BonusMeta = BonusQuestState;
 
 function getStore(tx: any, name: string): any {
   const store = tx.objectStore(name);
@@ -106,13 +109,14 @@ export function usePersistence() {
     gateKeys: GateKey[];
     skills: SkillTreeState | null;
     dismissedShadowHabitIds: string[];
+    bonusQuests: BonusQuestState | null;
   }> {
     isLoaded.value = false;
 
     try {
       const db = await getDB();
 
-      const [hunter, habits, completions, shadows, gates, gateProgress, gateKeys, skills, meta] = await Promise.all([
+      const [hunter, habits, completions, shadows, gates, gateProgress, gateKeys, skills, meta, bonusMeta] = await Promise.all([
         db.get('hunter', 'main'),
         db.getAll('habits'),
         db.getAll('completions'),
@@ -122,6 +126,7 @@ export function usePersistence() {
         db.getAll('gateKeys'),
         db.get('skills', 'main'),
         db.get('meta', 'main'),
+        db.get('meta', 'bonus'),
       ]);
 
       return {
@@ -133,7 +138,8 @@ export function usePersistence() {
         gateProgress: gateProgress || [],
         gateKeys: gateKeys || [],
         skills: skills || null,
-        dismissedShadowHabitIds: meta?.dismissedShadowHabitIds || [],
+        dismissedShadowHabitIds: (meta as ShadowMeta | undefined)?.dismissedShadowHabitIds || [],
+        bonusQuests: (bonusMeta as BonusQuestState | undefined) ?? null,
       };
     } finally {
       isLoaded.value = true;
@@ -150,6 +156,7 @@ export function usePersistence() {
     gateKeys?: GateKey[];
     skills?: SkillTreeState;
     dismissedShadowHabitIds?: string[];
+    bonusQuests?: BonusQuestState;
   }) {
     isSaving.value = true;
 
@@ -216,6 +223,16 @@ export function usePersistence() {
         const store = getStore(tx, 'meta');
         const meta: ShadowMeta = { dismissedShadowHabitIds: [...data.dismissedShadowHabitIds] };
         promises.push(store.put(toPlain(meta), 'main'));
+      }
+      if (data.bonusQuests) {
+        const store = getStore(tx, 'meta');
+        const bonusMeta: BonusMeta = {
+          focusStats: [...data.bonusQuests.focusStats],
+          acceptedTemplateIds: [...data.bonusQuests.acceptedTemplateIds],
+          dismissedTemplateIds: [...data.bonusQuests.dismissedTemplateIds],
+          notifiedTemplateIds: [...data.bonusQuests.notifiedTemplateIds],
+        };
+        promises.push(store.put(toPlain(bonusMeta), 'bonus'));
       }
 
       await Promise.all(promises);

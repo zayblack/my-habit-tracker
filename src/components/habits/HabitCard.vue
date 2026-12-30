@@ -12,6 +12,10 @@ import DifficultyBadge from '../ui/DifficultyBadge.vue';
 import StatBar from '../ui/StatBar.vue';
 import type { Habit, StatType } from '../../types';
 import { STAT_COLORS, STAT_ICONS } from '../../types';
+import { currentTime } from '../../composables/useClock';
+import { FREQUENCY_SHORT_LABELS, getRestDayMessage, getStreakUnit } from '../../utils/schedule';
+import { getEffectiveChainLength, getFullChainBonus } from '../../utils/chain';
+import { formatDeadlineDateTime, getDeadlineInfo } from '../../utils/deadline';
 
 interface Props {
   habit: Habit;
@@ -19,6 +23,12 @@ interface Props {
   completedToday?: boolean;
   streak?: number;
   xpReward?: number;
+  /** True on an off-day for MWF / TTHS quests (card shows a locked rest-day state). */
+  restDay?: boolean;
+  restDayMessage?: string;
+  /** Completions recorded in the current period (used for BiMonthly progress, e.g. 1/2). */
+  completionCount?: number;
+  periodTarget?: number;
 }
 
 const props = defineProps<Props>();
@@ -32,24 +42,75 @@ const sfx = useSFX();
 
 const statColor = computed(() => STAT_COLORS[props.habit.stat as StatType]);
 const statIcon = computed(() => STAT_ICONS[props.habit.stat as StatType]);
-const isWeekly = computed(() => props.habit.frequency === 'Weekly');
+const frequencyLabel = computed(() => FREQUENCY_SHORT_LABELS[props.habit.frequency]);
 const displayStreak = computed(() => props.streak ?? props.habit.currentStreak);
-const streakUnit = computed(() => {
-  const base = isWeekly.value ? 'week' : 'day';
-  return displayStreak.value === 1 ? base : `${base}s`;
-});
+const streakUnit = computed(() => getStreakUnit(props.habit.frequency, displayStreak.value));
 const displayXpReward = computed(() => props.xpReward ?? props.habit.xpReward);
+
+const isBiMonthly = computed(() => props.habit.frequency === 'BiMonthly');
+const progressTarget = computed(() => props.periodTarget ?? (isBiMonthly.value ? 2 : 1));
+const progressCurrent = computed(
+  () => props.completionCount ?? (props.completedToday ? progressTarget.value : 0),
+);
+const isRestDay = computed(() => !!props.restDay && !props.completedToday);
+const restMessage = computed(() => {
+  if (!props.restDay) return '';
+  if (props.restDayMessage) return props.restDayMessage;
+  return getRestDayMessage(props.habit.frequency, currentTime());
+});
+const chainSize = computed(() => getEffectiveChainLength(props.habit));
+const isChain = computed(() => chainSize.value !== null);
+const chainProgress = computed(() => {
+  const size = chainSize.value;
+  if (!size) return 0;
+  const fallback = props.completedToday ? size : 0;
+  return Math.min(props.completionCount ?? fallback, size);
+});
+/** Stage that the Complete button will finish next (1-based). */
+const nextChainStage = computed(() => Math.min(chainProgress.value + 1, chainSize.value ?? 1));
+/** One-time bonus awarded when the final stage of the chain is completed. */
+const fullChainBonus = computed(() =>
+  chainSize.value ? getFullChainBonus(props.habit.xpReward) : 0,
+);
+const showPartialUndo = computed(() =>
+  isChain.value
+    ? !props.completedToday && chainProgress.value > 0
+    : isBiMonthly.value && !props.completedToday && progressCurrent.value > 0,
+);
+
+const deadlineInfo = computed(() => {
+  const now = currentTime();
+  return getDeadlineInfo(props.habit.deadline, now);
+});
+const deadlineTitle = computed(() => {
+  const deadline = props.habit.deadline;
+  if (deadline == null || !Number.isFinite(deadline)) return undefined;
+  return `Deadline: ${formatDeadlineDateTime(deadline)}`;
+});
+const deadlineClass = computed(() => {
+  if (!deadlineInfo.value) return '';
+  if (deadlineInfo.value.state === 'overdue') {
+    return 'bg-hunter-red/15 text-hunter-red border-hunter-red/40';
+  }
+  if (deadlineInfo.value.state === 'soon') {
+    return 'bg-hunter-gold/15 text-hunter-gold border-hunter-gold/40';
+  }
+  return 'bg-hunter-primary/10 text-hunter-primary border-hunter-primary/30';
+});
 
 const cardClass = computed(() => {
   const base = 'group relative overflow-hidden';
   if (props.completedToday && !props.isTodayQuest) {
     return `${base} opacity-60`;
   }
+  if (isRestDay.value) {
+    return `${base} opacity-80`;
+  }
   return base;
 });
 
 function handleComplete() {
-  if (props.completedToday) return;
+  if (props.completedToday || isRestDay.value) return;
   
   const result = habitsStore.completeHabit(props.habit.id);
   if (result) {
@@ -142,13 +203,69 @@ function handleUncomplete() {
           <div class="flex items-center gap-2 mb-1.5 flex-wrap">
             <DifficultyBadge :difficulty="habit.difficulty" size="sm" />
             <span class="text-xs font-mono text-hunter-textMuted uppercase tracking-wider">
-              {{ habit.frequency === 'Daily' ? 'DAILY' : 'WEEKLY' }}
+              {{ frequencyLabel }}
             </span>
           </div>
           
           <h3 class="font-cinzel text-hunter-text text-lg truncate">{{ habit.name }}</h3>
           
           <p v-if="habit.description" class="text-sm text-hunter-textMuted mt-1 line-clamp-2">{{ habit.description }}</p>
+
+          <!-- Schedule, BiMonthly progress and optional deadline status -->
+          <div
+            v-if="isBiMonthly || isChain || restMessage || deadlineInfo"
+            class="flex flex-wrap items-center gap-2 mt-2.5"
+          >
+            <span
+              v-if="isBiMonthly"
+              class="inline-flex items-center px-2 py-1 rounded-full border text-[11px] font-mono"
+              :class="completedToday
+                ? 'bg-hunter-primary/20 text-hunter-primary border-hunter-primary/40'
+                : 'bg-hunter-gold/10 text-hunter-gold border-hunter-gold/30'"
+            >
+              {{ progressCurrent }}/{{ progressTarget }} this month
+            </span>
+
+            <span
+              v-if="isChain"
+              data-testid="chain-badge"
+              class="inline-flex items-center px-2 py-1 rounded-full border text-[11px] font-mono"
+              :class="completedToday
+                ? 'bg-hunter-primary/20 text-hunter-primary border-hunter-primary/40'
+                : 'bg-hunter-gold/10 text-hunter-gold border-hunter-gold/30'"
+            >
+              {{ chainProgress }}/{{ chainSize }} stages{{ completedToday ? ' • Chain complete' : ` • Next: Stage ${nextChainStage}/${chainSize}` }}
+            </span>
+
+            <span
+              v-if="isChain"
+              data-testid="chain-bonus"
+              class="inline-flex items-center px-2 py-1 rounded-full border border-hunter-gold/30 bg-hunter-gold/10 text-hunter-gold text-[11px] font-mono"
+            >
+              Full chain +{{ fullChainBonus }} XP
+            </span>
+
+            <span
+              v-if="restMessage"
+              class="inline-flex items-center px-2 py-1 rounded-full border border-hunter-border bg-hunter-border/40 text-hunter-textMuted text-[11px] font-mono"
+            >
+              {{ restMessage }}
+            </span>
+
+            <span
+              v-if="deadlineInfo"
+              data-testid="deadline-badge"
+              :title="deadlineTitle"
+              :aria-label="deadlineTitle ? `${deadlineTitle}. ${deadlineInfo.label}` : deadlineInfo.label"
+              class="inline-flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] font-mono"
+              :class="deadlineClass"
+            >
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {{ deadlineInfo.label }}
+            </span>
+          </div>
         </div>
         
         <!-- Stat icon -->
@@ -180,15 +297,44 @@ function handleUncomplete() {
           </div>
         </div>
         
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap justify-end">
           <Button
+            v-if="completedToday"
             size="md"
-            :variant="completedToday ? 'secondary' : 'primary'"
-            @click="completedToday ? handleUncomplete() : handleComplete()"
-            :aria-label="completedToday ? `Undo completing ${habit.name}` : `Complete ${habit.name}`"
+            variant="secondary"
+            @click="handleUncomplete"
+            :aria-label="isChain ? `Undo last stage for ${habit.name}` : `Undo completing ${habit.name}`"
           >
-            {{ completedToday ? 'Undo' : 'Complete' }}
+            Undo
           </Button>
+          <Button
+            v-else-if="isRestDay"
+            size="md"
+            variant="secondary"
+            disabled
+            :aria-label="`${habit.name} is locked on a rest day. ${restMessage}`"
+          >
+            Rest Day
+          </Button>
+          <template v-else>
+            <Button
+              v-if="showPartialUndo"
+              size="md"
+              variant="secondary"
+              @click="handleUncomplete"
+              :aria-label="isChain ? `Undo last stage for ${habit.name}` : `Undo last completion for ${habit.name}`"
+            >
+              Undo
+            </Button>
+            <Button
+              size="md"
+              variant="primary"
+              @click="handleComplete"
+              :aria-label="isChain ? `Complete Stage ${nextChainStage}/${chainSize} for ${habit.name}` : `Complete ${habit.name}`"
+            >
+              {{ isChain ? `Complete Stage ${nextChainStage}/${chainSize}` : 'Complete' }}
+            </Button>
+          </template>
         </div>
       </div>
       

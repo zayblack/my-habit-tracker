@@ -51,7 +51,11 @@ const statIcon = computed(() => STAT_ICONS[props.stat]);
         <span class="text-lg" aria-hidden="true">{{ statIcon }}</span>
         <span class="font-cinzel text-hunter-gold uppercase tracking-wider" :class="labelSizeClasses">{{ statLabel }}</span>
       </div>
-      <span v-if="showValue" class="font-mono text-hunter-text" :class="labelSizeClasses">{{ value }} / {{ max }}</span>
+      <span v-if="showValue" class="flex items-center gap-1" :class="labelSizeClasses">
+        <span class="font-cinzel text-hunter-text tabular-nums">{{ value }}</span>
+        <span class="text-hunter-textMuted/60 font-mono">/</span>
+        <span class="font-mono text-hunter-textMuted tabular-nums">{{ max }}</span>
+      </span>
     </div>
     
     <div 

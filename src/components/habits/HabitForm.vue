@@ -2,27 +2,40 @@
 import { ref, computed, watch } from 'vue';
 import Button from '../ui/Button.vue';
 import Input from '../ui/Input.vue';
-import type { Habit, QuestDifficulty, QuestFrequency, StatType } from '../../types';
+import type { ChainLength, Habit, HabitInput, QuestDifficulty, QuestFrequency, StatType } from '../../types';
 import { DIFFICULTY_XP } from '../../types';
 import { QUEST_TEMPLATES } from '../../data/questTemplates';
 import type { QuestTemplate } from '../../data/questTemplates';
 import { useDialog } from '../../composables/useDialog';
+import { FREQUENCY_SHORT_LABELS, QUEST_FREQUENCY_OPTIONS } from '../../utils/schedule';
+import {
+  CHAIN_OPTIONS,
+  getChainStagePreview,
+  isChainSupported,
+  normalizeChainLength,
+} from '../../utils/chain';
+import { parseDeadlineInput, toDeadlineInputValue } from '../../utils/deadline';
 
 interface Props {
   modelValue?: Habit | null;
   isOpen: boolean;
+  /** Optional initial values for a new quest (for example, an accepted bonus quest offer). */
+  prefill?: Partial<HabitInput> | null;
 }
 
 const props = defineProps<Props>();
 
 const emit = defineEmits<{
   'update:isOpen': [value: boolean];
-  submit: [habit: { name: string; description: string; difficulty: QuestDifficulty; frequency: QuestFrequency; stat: StatType }];
+  submit: [habit: HabitInput];
 }>();
 
 const dialogRef = ref<HTMLElement | null>(null);
 
 const isEditing = computed(() => !!props.modelValue);
+const formTitle = computed(() =>
+  isEditing.value ? 'Edit Quest' : props.prefill ? 'Accept Bonus Quest' : 'New Quest',
+);
 
 const form = ref({
   name: '',
@@ -30,7 +43,14 @@ const form = ref({
   difficulty: 'Normal' as QuestDifficulty,
   frequency: 'Daily' as QuestFrequency,
   stat: 'STR' as StatType,
+  deadline: '',
+  chainLength: null as ChainLength | null,
 });
+
+const chainSupported = computed(() => isChainSupported(form.value.frequency));
+const chainPreview = computed(() =>
+  form.value.chainLength ? getChainStagePreview(form.value.chainLength) : '',
+);
 
 const errors = ref<Record<string, string>>({});
 const selectedCategory = ref('All');
@@ -69,22 +89,54 @@ const filteredTemplates = computed(() => {
   return QUEST_TEMPLATES.filter(t => t.category === selectedCategory.value);
 });
 
-watch(() => props.modelValue, (newHabit) => {
-  if (newHabit) {
-    form.value = {
-      name: newHabit.name,
-      description: newHabit.description,
-      difficulty: newHabit.difficulty,
-      frequency: newHabit.frequency,
-      stat: newHabit.stat,
-    };
-  } else {
-    resetForm();
-  }
-}, { immediate: true });
+function applyHabit(habit: Habit) {
+  form.value = {
+    name: habit.name,
+    description: habit.description,
+    difficulty: habit.difficulty,
+    frequency: habit.frequency,
+    stat: habit.stat,
+    deadline: toDeadlineInputValue(habit.deadline),
+    chainLength: normalizeChainLength(habit.frequency, habit.chainLength),
+  };
+}
+
+function applyPrefill(prefill: Partial<HabitInput>) {
+  const frequency = prefill.frequency ?? 'Daily';
+  form.value = {
+    name: prefill.name ?? '',
+    description: prefill.description ?? '',
+    difficulty: prefill.difficulty ?? 'Normal',
+    frequency,
+    stat: prefill.stat ?? 'STR',
+    deadline: toDeadlineInputValue(prefill.deadline),
+    chainLength: normalizeChainLength(frequency, prefill.chainLength ?? null),
+  };
+  errors.value = {};
+}
+
+function syncFromProps() {
+  if (props.modelValue) applyHabit(props.modelValue);
+  else if (props.prefill) applyPrefill(props.prefill);
+  else resetForm();
+}
+
+watch(() => props.modelValue, syncFromProps, { immediate: true });
+
+watch(() => props.prefill, () => {
+  // Prefills only apply to new quests; edits keep the saved quest values.
+  if (!props.modelValue) syncFromProps();
+});
+
+// Chains only apply to Daily / MWF / TTHS; switching to Weekly or BiMonthly clears the choice.
+watch(() => form.value.frequency, (frequency) => {
+  if (!isChainSupported(frequency)) form.value.chainLength = null;
+});
 
 watch(() => props.isOpen, (open) => {
-  if (!open) {
+  if (open) {
+    syncFromProps();
+  } else {
     resetForm();
     showTemplates.value = false;
   }
@@ -97,6 +149,8 @@ function resetForm() {
     difficulty: 'Normal',
     frequency: 'Daily',
     stat: 'STR',
+    deadline: '',
+    chainLength: null,
   };
   errors.value = {};
 }
@@ -111,6 +165,11 @@ function validate(): boolean {
     errors.value.name = 'Quest name must be 50 characters or less';
   }
 
+  const deadlineInput = form.value.deadline.trim();
+  if (deadlineInput && parseDeadlineInput(deadlineInput) === null) {
+    errors.value.deadline = 'Enter a valid deadline date and time';
+  }
+
   return Object.keys(errors.value).length === 0;
 }
 
@@ -121,6 +180,8 @@ function applyTemplate(template: QuestTemplate) {
     difficulty: template.difficulty,
     frequency: template.frequency,
     stat: template.stat,
+    deadline: '',
+    chainLength: null,
   };
   errors.value = {};
   showTemplates.value = false;
@@ -129,7 +190,20 @@ function applyTemplate(template: QuestTemplate) {
 function handleSubmit() {
   if (!validate()) return;
 
-  emit('submit', { ...form.value, name: form.value.name.trim() });
+  const deadlineInput = form.value.deadline.trim();
+  const deadline = deadlineInput ? parseDeadlineInput(deadlineInput) : null;
+
+  emit('submit', {
+    name: form.value.name.trim(),
+    description: form.value.description,
+    difficulty: form.value.difficulty,
+    frequency: form.value.frequency,
+    stat: form.value.stat,
+    deadline,
+    chainLength: chainSupported.value
+      ? normalizeChainLength(form.value.frequency, form.value.chainLength)
+      : null,
+  });
   emit('update:isOpen', false);
 }
 
@@ -158,7 +232,7 @@ useDialog({
         class="relative w-full max-w-2xl bg-hunter-card border border-hunter-border rounded-2xl shadow-2xl overflow-hidden animate-modal-in"
       >
         <div class="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-hunter-border">
-          <h3 id="habit-form-title" class="text-lg font-cinzel text-hunter-gold">{{ isEditing ? 'Edit Quest' : 'New Quest' }}</h3>
+          <h3 id="habit-form-title" class="text-lg font-cinzel text-hunter-gold">{{ formTitle }}</h3>
           <Button variant="ghost" size="sm" @click="handleClose" class="text-hunter-textMuted hover:text-hunter-text" aria-label="Close quest form">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -223,7 +297,7 @@ useDialog({
                       <div class="flex items-center gap-2 mt-1">
                         <span class="px-1.5 py-0.5 text-[10px] font-mono rounded" :style="{ background: `linear-gradient(135deg, ${templateColor(template.stat)}30, transparent)`, color: templateColor(template.stat) }">{{ template.stat }}</span>
                         <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-hunter-border/50 text-hunter-textMuted">{{ template.difficulty }}</span>
-                        <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-hunter-border/50 text-hunter-textMuted">{{ template.frequency }}</span>
+                        <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-hunter-border/50 text-hunter-textMuted">{{ FREQUENCY_SHORT_LABELS[template.frequency] }}</span>
                       </div>
                     </div>
                   </div>
@@ -273,22 +347,85 @@ useDialog({
 
           <fieldset>
             <legend class="block text-xs font-mono text-hunter-textMuted mb-2 uppercase tracking-wider">Frequency</legend>
-            <div class="flex gap-3">
-              <label v-for="freq in ['Daily', 'Weekly']" :key="freq" class="flex-1 cursor-pointer">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <label v-for="option in QUEST_FREQUENCY_OPTIONS" :key="option.value" class="cursor-pointer">
                 <input
                   type="radio"
-                  :value="freq"
+                  :value="option.value"
                   v-model="form.frequency"
                   class="sr-only peer"
                 />
-                <div class="p-3 min-h-[48px] flex items-center justify-center text-center rounded-xl border-2 transition-all duration-200
+                <div class="h-full p-2.5 min-h-[56px] flex flex-col items-center justify-center gap-1 text-center rounded-xl border-2 transition-all duration-200
                   peer-checked:border-hunter-primary peer-checked:bg-hunter-primary/10 peer-checked:text-hunter-primary
                   peer-focus-visible:ring-2 peer-focus-visible:ring-hunter-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-hunter-card
                   border-hunter-border text-hunter-textMuted hover:border-hunter-primary/50"
                 >
-                  <span class="font-mono uppercase tracking-wider">{{ freq === 'Daily' ? 'DAILY' : 'WEEKLY' }}</span>
+                  <span class="font-mono text-xs uppercase tracking-wider">{{ option.label }}</span>
+                  <span class="text-[10px] font-mono text-hunter-textMuted">{{ option.hint }}</span>
                 </div>
               </label>
+            </div>
+          </fieldset>
+
+          <fieldset v-if="chainSupported">
+            <legend class="block text-xs font-mono text-hunter-textMuted mb-2 uppercase tracking-wider">Chain Quest (Optional)</legend>
+            <div class="grid grid-cols-3 gap-2" role="group" aria-label="Chain length">
+              <button
+                v-for="option in CHAIN_OPTIONS"
+                :key="option.label"
+                type="button"
+                @click="form.chainLength = option.value"
+                :aria-pressed="form.chainLength === option.value"
+                class="p-2.5 min-h-[52px] rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 text-center"
+                :class="form.chainLength === option.value
+                  ? 'border-hunter-primary bg-hunter-primary/10 text-hunter-primary shadow-glow-blue'
+                  : 'border-hunter-border text-hunter-textMuted hover:border-hunter-primary/50'"
+              >
+                <span class="font-mono text-xs uppercase tracking-wider">{{ option.label }}</span>
+                <span class="text-[10px] font-mono text-hunter-textMuted">{{ option.hint }}</span>
+              </button>
+            </div>
+            <p data-testid="chain-preview" class="mt-2 text-xs font-mono text-hunter-textMuted">
+              <template v-if="form.chainLength">
+                Chain: {{ chainPreview }} • final stage awards a +50% full-chain bonus
+              </template>
+              <template v-else>
+                Stages unlock in order each scheduled day; the streak counts only full chains.
+              </template>
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend class="block text-xs font-mono text-hunter-textMuted mb-2 uppercase tracking-wider">Deadline (Optional)</legend>
+            <div class="space-y-2">
+              <div class="flex gap-2">
+                <div class="flex-1 min-w-0">
+                  <label for="quest-deadline" class="sr-only">Deadline date and time</label>
+                  <input
+                    id="quest-deadline"
+                    v-model="form.deadline"
+                    type="datetime-local"
+                    class="w-full bg-hunter-bg border rounded-lg px-4 py-3 text-hunter-text font-mono text-base transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-hunter-primary/50 min-h-[48px]"
+                    :class="errors.deadline ? 'border-hunter-red focus:ring-hunter-red/50' : 'border-hunter-border'"
+                    :aria-invalid="errors.deadline ? 'true' : undefined"
+                    :aria-describedby="errors.deadline ? 'quest-deadline-error' : 'quest-deadline-hint'"
+                  />
+                </div>
+                <Button
+                  v-if="form.deadline"
+                  variant="secondary"
+                  size="md"
+                  @click="form.deadline = ''"
+                  class="flex-shrink-0"
+                  aria-label="Clear deadline"
+                >
+                  Clear
+                </Button>
+              </div>
+              <p v-if="errors.deadline" id="quest-deadline-error" role="alert" class="text-xs text-hunter-red font-mono">{{ errors.deadline }}</p>
+              <p v-else id="quest-deadline-hint" class="text-xs text-hunter-textMuted font-mono">
+                Shows a countdown and overdue warning. It never blocks completion.
+              </p>
             </div>
           </fieldset>
 

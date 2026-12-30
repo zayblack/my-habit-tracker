@@ -2,9 +2,16 @@ export type HunterRank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
 
 export type StatType = 'STR' | 'AGI' | 'INT' | 'VIT' | 'SENSE';
 
+/** Canonical display and validation order for the five focus categories / stats. */
+export const STAT_ORDER: readonly StatType[] = ['STR', 'AGI', 'INT', 'VIT', 'SENSE'];
+
 export type QuestDifficulty = 'Easy' | 'Normal' | 'Hard' | 'S-Rank';
 
-export type QuestFrequency = 'Daily' | 'Weekly';
+export const QUEST_FREQUENCIES = ['Daily', 'MWF', 'TTHS', 'Weekly', 'BiMonthly'] as const;
+
+export type QuestFrequency = (typeof QUEST_FREQUENCIES)[number];
+
+export type ChainLength = 2 | 3;
 
 export interface HunterStats {
   STR: number;
@@ -21,6 +28,10 @@ export interface Habit {
   difficulty: QuestDifficulty;
   frequency: QuestFrequency;
   stat: StatType;
+  /** Optional display-only deadline timestamp (urgency UI only; never blocks completion). */
+  deadline?: number | null;
+  /** Optional sequential chain length (2 or 3 stages per scheduled day). */
+  chainLength?: ChainLength | null;
   xpReward: number;
   createdAt: number;
   updatedAt: number;
@@ -31,6 +42,12 @@ export interface Habit {
   lastCompletedAt: number | null;
   completions: number[];
 }
+
+/** Editable quest fields submitted by the quest form (system-managed fields are derived). */
+export type HabitInput = Pick<
+  Habit,
+  'name' | 'description' | 'difficulty' | 'frequency' | 'stat' | 'deadline' | 'chainLength'
+>;
 
 export interface HabitCompletion {
   id: string;
@@ -43,6 +60,18 @@ export interface HabitCompletion {
   habitName?: string;
   difficulty?: QuestDifficulty;
   stat?: StatType;
+  // Chain quest metadata snapshotted per stage completion.
+  chainStage?: number;
+  chainSize?: number;
+  chainBonus?: number;
+}
+
+/** Persisted state for focus-based bonus quest offers and one-time notifications. */
+export interface BonusQuestState {
+  focusStats: StatType[];
+  acceptedTemplateIds: string[];
+  dismissedTemplateIds: string[];
+  notifiedTemplateIds: string[];
 }
 
 export interface Shadow {

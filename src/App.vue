@@ -7,6 +7,7 @@ import { useHabitsStore } from './stores/habits';
 import { useShadowsStore } from './stores/shadows';
 import { useGatesStore } from './stores/gates';
 import { useSkillsStore } from './stores/skills';
+import { useBonusQuestsStore } from './stores/bonusQuests';
 import { useAnimationStore } from './stores/animations';
 import { usePersistence } from './stores/persistence';
 import { useNotificationsStore } from './stores/notifications';
@@ -25,6 +26,7 @@ const habitsStore = useHabitsStore();
 const shadowsStore = useShadowsStore();
 const gatesStore = useGatesStore();
 const skillsStore = useSkillsStore();
+const bonusQuestsStore = useBonusQuestsStore();
 const animationStore = useAnimationStore();
 const persistence = usePersistence();
 const notificationsStore = useNotificationsStore();
@@ -105,6 +107,7 @@ function collectPersistedState() {
     gateProgress: gatesData.progress,
     gateKeys: gatesData.keys,
     skills: skillsStore.getPersistedState(),
+    bonusQuests: bonusQuestsStore.getPersistedState(),
   };
 }
 
@@ -118,7 +121,28 @@ function applyLoadedData(data: PersistedData, initializeGates: boolean) {
     keys: data.gateKeys,
   });
   if (data.skills) skillsStore.load(data.skills);
+  bonusQuestsStore.load(data.bonusQuests);
   if (initializeGates) gatesStore.initializeGates();
+}
+
+/** Shows one grouped toast for eligible offers that have never been announced. */
+function announceNewOffers() {
+  if (!persistenceReady) return;
+  const fresh = bonusQuestsStore.claimNewOffers();
+  if (fresh.length === 0) return;
+  if (fresh.length === 1) {
+    notificationsStore.show(
+      'system',
+      'Bonus Quest Available',
+      `${fresh[0].template.name} is ready in Bonus Quests.`,
+    );
+    return;
+  }
+  notificationsStore.show(
+    'system',
+    'Bonus Quests Available',
+    `${fresh.length} new bonus quests are waiting in Bonus Quests.`,
+  );
 }
 
 async function hydrate() {
@@ -134,6 +158,7 @@ async function hydrate() {
     persistenceReady = true;
     storageError.value = null;
     scheduleSave();
+    announceNewOffers();
   } catch (err) {
     // Allow the Retry button in the storage error banner to try again
     hydrated = false;
@@ -155,6 +180,7 @@ async function reloadFromStorage() {
     console.error('Failed to sync data from another tab:', err);
   } finally {
     applyingRemote = false;
+    announceNewOffers();
   }
 }
 
@@ -250,12 +276,25 @@ watch(
     gatesStore.gateKeys,
     skillsStore.unlockedSkills,
     skillsStore.allocatedPoints,
+    bonusQuestsStore.focusStats,
+    bonusQuestsStore.acceptedTemplateIds,
+    bonusQuestsStore.dismissedTemplateIds,
+    bonusQuestsStore.notifiedTemplateIds,
   ],
   () => {
     if (applyingRemote) return;
     scheduleSave();
   },
   { deep: true }
+);
+
+// Announce newly eligible bonus offers once; state changes that unlock offers are reactive.
+watch(
+  () => bonusQuestsStore.eligibleOffers.map((offer) => offer.template.id).join(','),
+  () => {
+    if (applyingRemote) return;
+    announceNewOffers();
+  },
 );
 
 const navItems = [
