@@ -35,6 +35,27 @@ const sfx = useSFX();
 
 const currentRoute = computed(() => router.currentRoute.value.name);
 
+// Collapsible desktop sidebar (persisted locally, independent of backups)
+const SIDEBAR_STORAGE_KEY = 'sl-habits-sidebar-collapsed';
+function loadSidebarCollapsed(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+const sidebarCollapsed = ref(loadSidebarCollapsed());
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed.value ? '1' : '0');
+    }
+  } catch {
+    // Preference is still kept in memory when storage is unavailable
+  }
+}
+
 // Move focus to the page content on navigation so screen readers hear the new page.
 watch(
   () => route.fullPath,
@@ -365,18 +386,53 @@ onUnmounted(() => {
     </div>
 
     <!-- Desktop Sidebar (lg+) -->
-    <aside class="hidden lg:flex fixed left-0 top-0 bottom-0 w-64 bg-hunter-card/95 backdrop-blur-xl border-r border-hunter-border z-40 flex-col">
-      <div class="p-4 border-b border-hunter-border">
-        <p class="font-cinzel text-hunter-gold text-xl tracking-tighter">Hunter System</p>
-        <p class="text-hunter-textMuted text-xs font-mono mt-0.5">Solo Leveling Tracker</p>
+    <aside
+      class="hidden lg:flex fixed left-0 top-0 bottom-0 bg-hunter-card/95 backdrop-blur-xl border-r border-hunter-border z-40 flex-col transition-[width] duration-300 ease-out"
+      :class="sidebarCollapsed ? 'w-20' : 'w-64'"
+      :aria-label="sidebarCollapsed ? 'Collapsed sidebar' : 'Sidebar'"
+    >
+      <div class="border-b border-hunter-border" :class="sidebarCollapsed ? 'p-3' : 'p-4'">
+        <div v-if="sidebarCollapsed" class="flex flex-col items-center gap-2">
+          <span class="text-2xl" aria-hidden="true">⚔️</span>
+          <button
+            type="button"
+            class="w-full min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-hunter-textMuted hover:text-hunter-gold hover:bg-hunter-gold/10 transition-colors focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+            aria-label="Expand sidebar"
+            :aria-expanded="false"
+            title="Expand sidebar"
+            @click="toggleSidebar"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+        <div v-else class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="font-cinzel text-hunter-gold text-xl tracking-tighter">Hunter System</p>
+            <p class="text-hunter-textMuted text-xs font-mono mt-0.5">Solo Leveling Tracker</p>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 min-h-[44px] min-w-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-lg text-hunter-textMuted hover:text-hunter-gold hover:bg-hunter-gold/10 transition-colors focus:outline-none focus:ring-2 focus:ring-hunter-primary/50"
+            aria-label="Collapse sidebar"
+            :aria-expanded="true"
+            title="Collapse sidebar"
+            @click="toggleSidebar"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7M19 19l-7-7 7-7" />
+            </svg>
+          </button>
+        </div>
       </div>
       
-      <nav class="flex-1 px-3 py-4 overflow-y-auto" aria-label="Main navigation">
+      <nav class="flex-1 overflow-y-auto" :class="sidebarCollapsed ? 'px-2 py-4' : 'px-3 py-4'" aria-label="Main navigation">
         <ul class="space-y-1">
           <li v-for="item in navItems" :key="item.name">
             <router-link
               :to="{ name: item.route }"
-              class="flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 min-h-[56px]
+              class="flex items-center rounded-xl transition-all duration-200 min-h-[56px]
                 text-hunter-textMuted
                 hover:text-hunter-primary
                 hover:bg-hunter-primary/10
@@ -384,20 +440,24 @@ onUnmounted(() => {
                 data-[active]:bg-hunter-gold/10
                 touch-manipulation
                 focus:outline-none focus:ring-2 focus:ring-hunter-primary/50 focus:ring-offset-2 focus:ring-offset-hunter-bg"
+              :class="sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-4 py-3'"
               :data-active="currentRoute === item.route"
               :aria-current="currentRoute === item.route ? 'page' : undefined"
+              :aria-label="sidebarCollapsed ? item.name : undefined"
+              :title="sidebarCollapsed ? item.name : undefined"
             >
               <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
               </svg>
-              <span class="font-mono text-sm uppercase tracking-wider">{{ item.name }}</span>
+              <span v-if="!sidebarCollapsed" class="font-mono text-sm uppercase tracking-wider">{{ item.name }}</span>
             </router-link>
           </li>
         </ul>
       </nav>
       
-      <div class="p-4 border-t border-hunter-border">
-        <p class="text-xs font-mono text-hunter-textMuted text-center">v1.0.0</p>
+      <div class="border-t border-hunter-border" :class="sidebarCollapsed ? 'p-2' : 'p-4'">
+        <p v-if="!sidebarCollapsed" class="text-xs font-mono text-hunter-textMuted text-center">v1.0.0</p>
+        <p v-else class="text-[10px] font-mono text-hunter-textMuted text-center" aria-hidden="true">v1</p>
       </div>
     </aside>
 
@@ -430,7 +490,12 @@ onUnmounted(() => {
     </nav>
 
     <!-- Main Content -->
-    <main id="main-content" tabindex="-1" class="flex-1 lg:ml-64 min-w-0">
+    <main
+      id="main-content"
+      tabindex="-1"
+      class="flex-1 min-w-0 transition-[margin] duration-300 ease-out"
+      :class="sidebarCollapsed ? 'lg:ml-20' : 'lg:ml-64'"
+    >
       <RouterView />
     </main>
     
